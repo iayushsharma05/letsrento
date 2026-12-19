@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # LetsRento
 
 LetsRento is a React/Vite rental marketplace backed by an Express API and MongoDB.
@@ -39,3 +40,7 @@ The Vercel configuration builds the Vite client as static output and routes `/ap
 - Create a test property and verify Cloudinary image upload and map previews.
 - Test messaging, offers, deal confirmation, accepted-order views, and notification delivery with separate renter and owner accounts.
 - Confirm `.env` files are not tracked or uploaded.
+=======
+# letsrento
+A platform Where You Find Your Home or Make a Money Using Your Own Property. 
+>>>>>>> 651e34700e34923b2f5e7308e53bcab87042f064
