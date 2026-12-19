@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { createProperty, getMyProperties } from "../services/propertyApi";
 
+const PropertyMap = lazy(() => import("../components/PropertyMap"));
+
 const emptyForm = {
   title: "",
+  propertyType: "Flat",
+  configuration: "1BHK",
   city: "",
   address: "",
   rent: "",
-  bedrooms: "",
   bathrooms: "",
   description: "",
 };
@@ -44,6 +47,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [publishing, setPublishing] = useState(false);
   const [previewImage, setPreviewImage] = useState("");
   const [form, setForm] = useState(emptyForm);
+  const [createdPropertyId, setCreatedPropertyId] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -69,9 +73,6 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   }, [files]);
 
   const mapQuery = useMemo(() => toMapQuery(form, location), [form, location]);
-  const mapEmbedUrl = mapQuery
-    ? `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=15&output=embed`
-    : "";
   const mapLink = mapQuery
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`
     : "";
@@ -120,15 +121,18 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
     try {
       setPublishing(true);
+      setCreatedPropertyId("");
       const payload = new FormData();
       Object.entries(form).forEach(([key, value]) => payload.append(key, value));
+      payload.append("bedrooms", form.configuration === "1RK" ? "1" : form.configuration.slice(0, 1));
       if (hasLatitude && hasLongitude) {
         payload.append("latitude", location.latitude);
         payload.append("longitude", location.longitude);
       }
       files.forEach((file) => payload.append("images", file));
-      await createProperty(payload);
-      toast.success("Property listed successfully.");
+      const { property } = await createProperty(payload);
+      setCreatedPropertyId(property?.propertyId || "");
+      toast.success(property?.propertyId ? `Property listed. ID: ${property.propertyId}` : "Property listed successfully.");
       setFiles([]);
       setForm(emptyForm);
       setLocation({ latitude: "", longitude: "" });
@@ -147,6 +151,22 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           Property title
           <input required name="title" value={form.title} onChange={update} placeholder="Sunny 2BHK apartment" />
         </label>
+        <fieldset className="listing-choice-fieldset">
+          <legend>Property type</legend>
+          <div className="listing-choice-buttons">
+            {["Home", "PG", "Flat"].map((type) => (
+              <button type="button" className={form.propertyType === type ? "active" : ""} key={type} onClick={() => setForm((current) => ({ ...current, propertyType: type }))} aria-pressed={form.propertyType === type}>
+                <i className={`bi ${type === "PG" ? "bi-people" : type === "Home" ? "bi-house-heart" : "bi-buildings"}`} /> {type}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label>
+          Room configuration
+          <select required name="configuration" value={form.configuration} onChange={update}>
+            {["1RK", "1BHK", "2BHK", "3BHK", "4BHK"].map((configuration) => <option key={configuration} value={configuration}>{configuration}</option>)}
+          </select>
+        </label>
         <label>
           City
           <input required name="city" value={form.city} onChange={update} placeholder="Mumbai" />
@@ -157,7 +177,6 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         </label>
         <div className="form-row">
           <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={update} /></label>
-          <label>Bedrooms<input required min="0" type="number" name="bedrooms" value={form.bedrooms} onChange={update} /></label>
           <label>Bathrooms<input required min="0" type="number" name="bathrooms" value={form.bathrooms} onChange={update} /></label>
         </div>
         <label>
@@ -169,7 +188,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           <div className="d-flex justify-content-between align-items-start gap-2">
             <div>
               <h2 id="map-location-title">Property map location</h2>
-              <p>Use the address for an approximate preview, or right-click the property in Google Maps and paste its coordinates for a precise preview.</p>
+              <p>Click the map to place the exact property pin. You can also use your current location or adjust the coordinates below.</p>
             </div>
             <button type="button" className="btn btn-sm btn-outline-primary flex-shrink-0" onClick={useCurrentLocation}>
               <i className="bi bi-crosshair me-1" /> Use my location
@@ -180,13 +199,16 @@ export const OwnerProperties = ({ mode = "listings" }) => {
             <label>Longitude<input type="number" step="any" min="-180" max="180" name="longitude" value={location.longitude} onChange={updateCoordinate} placeholder="e.g. 72.8777" /></label>
           </div>
           <p className="location-status"><i className="bi bi-geo-alt me-1" />{locationStatus}</p>
-          {mapEmbedUrl ? (
-            <div className="property-map-frame">
-              <iframe title="Google Maps property location preview" src={mapEmbedUrl} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
-            </div>
-          ) : (
-            <p className="map-empty">Enter the property address and city to preview the map.</p>
-          )}
+          <Suspense fallback={<div className="property-map-frame map-empty">Loading map…</div>}>
+            <PropertyMap
+              latitude={location.latitude}
+              longitude={location.longitude}
+              onSelect={({ latitude, longitude }) => {
+                setLocation({ latitude: String(latitude.toFixed(6)), longitude: String(longitude.toFixed(6)) });
+                setLocationStatus("Exact map pin selected.");
+              }}
+            />
+          </Suspense>
           {mapLink && <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Check this location in Google Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>}
         </section>
         <label>
@@ -209,9 +231,11 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       </div>
       <span className="property-city">{form.city || "Your city"}</span>
       <h3>{form.title || "Property title"}</h3>
+      <p className="listing-preview-config">{form.propertyType} · {form.configuration}</p>
+      {createdPropertyId && <p className="listing-preview-id"><i className="bi bi-check-circle me-1" /> Your Property ID: <strong>{createdPropertyId}</strong></p>}
       <p className="listing-preview-address"><i className="bi bi-geo-alt me-1" />{form.address || "Property address"}</p>
       <div className="property-facts">
-        <span>{form.bedrooms || "–"} Bedrooms</span>
+        <span>{form.configuration}</span>
         <span>{form.bathrooms || "–"} Bathrooms</span>
         <strong>{form.rent ? `₹${Number(form.rent).toLocaleString("en-IN")} / month` : "Monthly rent"}</strong>
       </div>
@@ -240,7 +264,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                 <i className="bi bi-house-check" />
                 <div>
                   <strong>{property.title}</strong>
-                  <span>{property.city} · ₹{Number(property.rent).toLocaleString("en-IN")}/month</span>
+                  <span>{property.city} · ₹{Number(property.rent).toLocaleString("en-IN")}/month · ID: {property.propertyId || property._id}</span>
                   <Link to="/messages/chat" state={{ propertyId: property._id }}>Open messages</Link>
                 </div>
               </article>

@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getProperty } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
+
+const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
 const PropertyDetails = () => {
   const { propertyId } = useParams();
@@ -10,7 +12,9 @@ const PropertyDetails = () => {
   const { user } = useAuth();
 
   useEffect(() => {
-    getProperty(propertyId).then(({ property: listing }) => setProperty(listing)).catch(() => setError("This property could not be found."));
+    getProperty(propertyId)
+      .then(({ property: listing }) => setProperty(listing))
+      .catch(() => setError("This property could not be found."));
   }, [propertyId]);
 
   if (error) return <main className="dashboard-page"><div className="container py-5"><h1>Listing unavailable</h1><p>{error}</p><Link to="/properties">Browse properties</Link></div></main>;
@@ -18,41 +22,126 @@ const PropertyDetails = () => {
 
   const contactPath = user ? "/messages/chat" : `/login?redirect=/properties/${propertyId}`;
   const ownerName = [property.owner?.firstName, property.owner?.lastName].filter(Boolean).join(" ");
-  const approximateLocation = [property.locality, property.city].filter(Boolean).join(", ");
-  const mapQuery = approximateLocation || property.city;
-  const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=14&output=embed`;
-  const mapLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
+  const coordinates = property.location?.coordinates;
+  const hasCoordinates = Array.isArray(coordinates) && coordinates.length === 2;
+  const latitude = hasCoordinates ? coordinates[1] : "";
+  const longitude = hasCoordinates ? coordinates[0] : "";
+  const locationText = [property.locality, property.city].filter(Boolean).join(", ");
+  const mapLink = hasCoordinates
+    ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationText || property.city)}`;
+  const features = [
+    { icon: "bi-door-open", value: property.configuration || `${property.bedrooms} Bed`, label: "Configuration" },
+    { icon: "bi-droplet", value: `${property.bathrooms} Bath`, label: "Bathrooms" },
+    { icon: "bi-lamp", value: property.furnishing || "Unfurnished", label: "Furnishing" },
+    { icon: "bi-calendar-check", value: property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Immediately", label: "Available from" },
+  ];
 
-  return <main className="dashboard-page"><div className="container py-5 property-details">
-    <Link to="/properties" className="text-decoration-none"><i className="bi bi-arrow-left" /> Back to properties</Link>
-    <div className="mt-3"><span className="property-city">{property.city}</span><h1>{property.title}</h1></div>
-    {!property.isAvailable && <span className="sold-badge">Unavailable</span>}
-    <p><i className="bi bi-geo-alt" /> {property.address}</p>
-    <section className="property-details-map" aria-labelledby="property-map-title">
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div><h2 id="property-map-title">Location on Google Maps</h2><p>{approximateLocation || property.city}</p></div>
-        <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Check on Google Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>
+  return (
+    <main className="dashboard-page property-detail-page">
+      <div className="container py-4 py-lg-5">
+        <Link to="/properties" className="property-back-link"><i className="bi bi-arrow-left" /> Back to properties</Link>
+        <div className="property-detail-layout">
+          <div className="property-detail-main">
+            <header className="property-detail-header">
+              <div>
+                <span className="property-city">{property.propertyType || "Rental"} · {property.city}</span>
+                <h1>{property.title}</h1>
+                <p className="property-detail-address"><i className="bi bi-geo-alt" /> {property.address || locationText}</p>
+              </div>
+              <div className="property-detail-meta">
+                {property.propertyId && <span><i className="bi bi-hash" /> ID {property.propertyId}</span>}
+                {property.views > 0 && <span><i className="bi bi-eye" /> {property.views} views</span>}
+              </div>
+            </header>
+
+            <section className={`property-gallery ${property.images?.length > 1 ? "has-gallery" : ""} ${property.images?.length === 2 ? "image-count-2" : property.images?.length > 2 ? "image-count-many" : ""}`} aria-label="Property photos">
+              {property.images?.length ? property.images.slice(0, 5).map((image, index) => (
+                <img key={image} src={image} alt={`${property.title} photo ${index + 1}`} />
+              )) : <div className="property-gallery-empty"><i className="bi bi-house-door" /><span>No photos available</span></div>}
+            </section>
+
+            <section className="property-detail-features" aria-label="Property highlights">
+              {features.map((feature) => (
+                <div className="property-feature" key={feature.label}>
+                  <i className={`bi ${feature.icon}`} />
+                  <strong>{feature.value}</strong>
+                  <span>{feature.label}</span>
+                </div>
+              ))}
+            </section>
+
+            <section className="property-detail-section">
+              <h2>Highlights</h2>
+              <p className="property-section-subtitle">What makes this listing stand out</p>
+              <div className="property-highlight-pills">
+                <span><i className="bi bi-patch-check" /> ₹0 brokerage</span>
+                {property.propertyType && <span><i className="bi bi-house-check" /> {property.propertyType}</span>}
+                {property.securityDeposit === 0 && <span><i className="bi bi-shield-check" /> No deposit listed</span>}
+              </div>
+            </section>
+
+            <section className="property-detail-section">
+              <h2>About this property</h2>
+              <p className="property-detail-description">{property.description}</p>
+            </section>
+
+            <section className="property-detail-section property-specifications">
+              <h2>Property details</h2>
+              <p className="property-section-subtitle">Details provided by the owner</p>
+              <dl>
+                <div><dt>Property type</dt><dd>{property.propertyType || "Rental home"}</dd></div>
+                <div><dt>Configuration</dt><dd>{property.configuration || `${property.bedrooms} Bedrooms`}</dd></div>
+                <div><dt>Bathrooms</dt><dd>{property.bathrooms}</dd></div>
+                {property.furnishing && <div><dt>Furnishing</dt><dd>{property.furnishing}</dd></div>}
+                {property.sizeSqFt && <div><dt>Area</dt><dd>{property.sizeSqFt} sq. ft.</dd></div>}
+                {property.securityDeposit > 0 && <div><dt>Security deposit</dt><dd>₹{Number(property.securityDeposit).toLocaleString("en-IN")}</dd></div>}
+                {property.maintenanceCharges > 0 && <div><dt>Maintenance</dt><dd>₹{Number(property.maintenanceCharges).toLocaleString("en-IN")} / month</dd></div>}
+                <div><dt>Available from</dt><dd>{property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Immediately"}</dd></div>
+              </dl>
+            </section>
+
+            <section className="property-detail-section property-detail-map" aria-labelledby="property-map-title">
+              <div className="property-map-header">
+                <div><h2 id="property-map-title">Where you'll live</h2><p>{locationText || property.city} — property pin selected by the owner</p></div>
+                <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Open in Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>
+              </div>
+              {hasCoordinates ? (
+                <Suspense fallback={<div className="property-map-frame map-empty">Loading map…</div>}>
+                  <PropertyMap latitude={latitude} longitude={longitude} height={300} />
+                </Suspense>
+              ) : (
+                <div className="property-map-frame">
+                  <iframe title={`Map showing ${locationText || property.city}`} src={`https://maps.google.com/maps?q=${encodeURIComponent(locationText || property.city)}&z=14&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+                </div>
+              )}
+              <small>{hasCoordinates ? "Exact location selected by the property owner." : "Approximate area based on the property address."}</small>
+            </section>
+          </div>
+
+          <aside className="property-contact-column">
+            <section className="property-contact-card">
+              <div className="property-rent">
+                ₹{Number(property.rent).toLocaleString("en-IN")} <small>/ month</small>
+              </div>
+              <div className="property-rent-meta">
+                <div><span>Deposit</span><strong>{property.securityDeposit > 0 ? `₹${Number(property.securityDeposit).toLocaleString("en-IN")}` : "—"}</strong></div>
+                <div><span>Move-in</span><strong>{property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Immediately"}</strong></div>
+              </div>
+              {property.isAvailable ? (
+                <Link className="property-contact-primary" to={contactPath} state={user ? { propertyId: property._id } : undefined}>
+                  <i className="bi bi-telephone-fill" /> Contact owner
+                </Link>
+              ) : <p className="sold-message">This property is no longer available.</p>}
+              {ownerName && <p className="property-owner-line"><i className="bi bi-person-circle" /> Listed by {ownerName}</p>}
+              <p className="property-brokerage-note"><i className="bi bi-shield-check" /> No brokerage on this listing.</p>
+            </section>
+            <p className="property-safety-note"><i className="bi bi-exclamation-shield" /> Never pay a token or advance before visiting the property in person.</p>
+          </aside>
+        </div>
       </div>
-      <div className="property-map-frame">
-        <iframe title={`Google Maps location for ${property.title}`} src={mapEmbedUrl} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
-      </div>
-      <small>For privacy, the map shows the listed area rather than the exact address.</small>
-    </section>
-    {property.images?.map((image, index) => <img className="detail-image" key={image} src={image} alt={`${property.title} photo ${index + 1}`} />)}
-    <div className="property-facts">
-      {property.propertyType && <span>{property.propertyType}</span>}
-      <span>{property.bedrooms} Bedrooms</span><span>{property.bathrooms} Bathrooms</span>
-      {property.furnishing && <span>{property.furnishing}</span>}
-      {property.sizeSqFt && <span>{property.sizeSqFt} sq. ft.</span>}
-      <strong>₹{Number(property.rent).toLocaleString("en-IN")} / month</strong>
-      {property.securityDeposit > 0 && <span>Deposit: ₹{Number(property.securityDeposit).toLocaleString("en-IN")}</span>}
-      {property.maintenanceCharges > 0 && <span>Maintenance: ₹{Number(property.maintenanceCharges).toLocaleString("en-IN")}/month</span>}
-      {property.availableFrom && <span>Available from {new Date(property.availableFrom).toLocaleDateString("en-IN")}</span>}
-    </div>
-    {ownerName && <p className="mt-3"><i className="bi bi-person-circle me-1" /> Listed by {ownerName}</p>}
-    <p className="text-success fw-semibold"><i className="bi bi-patch-check-fill me-1" /> ₹0 Brokerage</p>
-    <p className="detail-description">{property.description}</p>
-    {property.isAvailable ? <Link className="signup-btn" to={contactPath} state={user ? { propertyId: property._id } : undefined}>Contact owner <i className="bi bi-chat-dots" /></Link> : <p className="sold-message">This property is no longer available.</p>}
-  </div></main>;
+    </main>
+  );
 };
+
 export default PropertyDetails;

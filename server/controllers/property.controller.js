@@ -19,13 +19,19 @@ const userIdFromRequest = (req) => {
 
 const listProperties = async (req, res) => {
   try {
-    const { lat, lng, search, city, locality, minRent, maxRent, propertyType } = req.query;
+    const { lat, lng, search, city, locality, minRent, maxRent, propertyType, configuration, propertyId } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(24, Math.max(1, Number(req.query.limit) || 12));
     const query = { status: { $in: ["approved", null] } };
     if (city) query.city = new RegExp(String(city).trim(), "i");
     if (locality) query.locality = new RegExp(String(locality).trim(), "i");
-    if (propertyType) query.propertyType = propertyType;
+    if (propertyType === "Home") query.propertyType = { $in: ["Home", "Independent House", "Apartment", "Studio Apartment", "Villa"] };
+    else if (propertyType) query.propertyType = propertyType;
+    if (configuration) query.configuration = configuration;
+    if (propertyId) {
+      const safePropertyId = String(propertyId).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      query.propertyId = new RegExp(`^${safePropertyId}$`, "i");
+    }
     if (search) {
       const term = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       query.$or = [{ title: term }, { city: term }, { locality: term }, { address: term }, { pinCode: term }];
@@ -50,7 +56,6 @@ const listProperties = async (req, res) => {
     const pageProperties = properties.slice(start, start + limit).map((property) => {
       const safeProperty = property.toObject();
       safeProperty.address = publicLocationText(safeProperty);
-      delete safeProperty.location;
       delete safeProperty.pinCode;
       return safeProperty;
     });
@@ -67,7 +72,6 @@ const getProperty = async (req, res) => {
   const safeProperty = property.toObject();
   if (!ownerCanView) {
     safeProperty.address = publicLocationText(safeProperty);
-    delete safeProperty.location;
     delete safeProperty.pinCode;
   }
   res.json({ success: true, property: safeProperty });
@@ -95,7 +99,9 @@ const createProperty = async (req, res) => {
       return res.status(400).json({ success: false, message: "Enter valid map coordinates or leave both coordinates blank." });
     }
     const location = coordinatesValid ? { type: "Point", coordinates: [longitude, latitude] } : undefined;
-    const property = await Property.create({ ...req.body, owner, images: req.files?.map((file) => file.path) || [], location });
+    const propertyFields = { ...req.body };
+    delete propertyFields.propertyId;
+    const property = await Property.create({ ...propertyFields, owner, images: req.files?.map((file) => file.path) || [], location });
     res.status(201).json({ success: true, message: "Property listed successfully.", property });
   } catch (error) {
     if (error.name === "ValidationError") return res.status(400).json({ success: false, message: "Please complete all property details." });

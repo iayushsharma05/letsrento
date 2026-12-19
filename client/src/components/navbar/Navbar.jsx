@@ -6,10 +6,10 @@ import { getUnreadNotificationCount } from "../../services/propertyApi";
 import "./Nav.css";
 
 const Navbar = () => {
-
     const { user, signOut } = useAuth();
     const [darkMode, setDarkMode] = useState(() => localStorage.getItem("letsrento-theme") === "dark");
     const [unreadNotifications, setUnreadNotifications] = useState(0);
+    const [menuOpen, setMenuOpen] = useState(false);
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -19,8 +19,11 @@ const Navbar = () => {
     const links = navLinks[role];
     const logout = () => {
         signOut();
+        setMenuOpen(false);
         navigate("/login");
     };
+
+    useEffect(() => setMenuOpen(false), [location.pathname]);
 
     useEffect(() => {
         document.documentElement.classList.toggle("dark-mode", darkMode);
@@ -54,134 +57,64 @@ const Navbar = () => {
     return (
 
         <nav className="navbar navbar-expand-lg shadow-sm sticky-top">
-
             <div className="container">
-
                 <Link className="navbar-brand fw-bold" to={role === "buyer" ? "/buyer" : role === "seller" ? "/seller" : "/"}>
-                    LetsRento
+                    <span className="navbar-brand-mark"><i className="bi bi-house-heart-fill" /></span> LetsRento
                 </Link>
-
                 <button
                     className="navbar-toggler"
-                    data-bs-toggle="collapse"
-                    data-bs-target="#navbar"
+                    type="button"
+                    aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+                    aria-expanded={menuOpen}
+                    aria-controls="navbar"
+                    onClick={() => setMenuOpen((open) => !open)}
                 >
-                    <span className="navbar-toggler-icon"></span>
+                    <span className={`bi ${menuOpen ? "bi-x-lg" : "bi-list"}`} />
                 </button>
 
-                <div className="collapse navbar-collapse" id="navbar">
-
+                <div className={`navbar-collapse ${menuOpen ? "show" : ""}`} id="navbar">
                     <ul className="navbar-nav ms-auto">
-
-                        {
-                            links.map((item) => (
-
-                                <li
-                                    key={item.title}
-                                    className="nav-item"
-                                >
-
-                                    <Link
-                                        to={item.path}
-                                        className="nav-link"
-                                    >
-                                        {item.title}
-                                    </Link>
-
-                                </li>
-
-                            ))
-                        }
-
+                        {links.map((item) => (
+                            <li key={item.title} className="nav-item">
+                                <Link to={item.path} className="nav-link">{item.title}</Link>
+                            </li>
+                        ))}
                     </ul>
-
-                    <button type="button" className="theme-toggle ms-lg-3" onClick={() => setDarkMode((value) => !value)} aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} title={darkMode ? "Light mode" : "Dark mode"}>
-                        <i className={`bi ${darkMode ? "bi-sun-fill" : "bi-moon-stars-fill"}`}></i>
-                    </button>
-
-                    {role !== "guest" && (
-                        <div className="d-flex gap-2 ms-lg-3 mt-3 mt-lg-0">
-                            <Link className="btn btn-light btn-sm" to="/messages"><i className="bi bi-chat-dots me-1"></i> My chats</Link>
-                            <Link className="btn btn-light btn-sm position-relative" to="/notifications" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}>
-                                <i className="bi bi-bell me-1"></i> Notifications
-                                {unreadNotifications > 0 && <span className="badge rounded-pill text-bg-danger ms-1">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
-                            </Link>
-                        </div>
-                    )}
-
-                    {
-                        role === "guest"
-                        ?
-
-                        <div className="ms-3">
-
-                            <Link
-                                className="btn btn-outline-primary me-2"
-                                to="/login"
-                            >
-                                Login
-                            </Link>
-
-                            <Link
-                                className="btn btn-primary"
-                                to="/signup"
-                            >
-                                Sign Up
-                            </Link>
-
-                        </div>
-
-                        :
-
-                        <div className="d-flex align-items-center gap-2 ms-3">
-
-                            {role === "seller" && <Link className="btn btn-primary btn-sm" to="/seller/new-property"><i className="bi bi-plus-lg me-1"></i> Post listing</Link>}
-
-                        <div className="dropdown">
-
-                            <button
-                                className="btn btn-light dropdown-toggle"
-                                data-bs-toggle="dropdown"
-                            >
-
-                                <i className="bi bi-person-circle"></i> {user?.firstName}
-
-                            </button>
-
-                            <ul className="dropdown-menu dropdown-menu-end">
-
-                                <li>
-
-                                    <Link
-                                        className="dropdown-item"
-                                        to="/profile"
-                                    >
-                                        Profile
-                                    </Link>
-
-                                </li>
-
-                                <li>
-
-                                    <button
-                                        className="dropdown-item text-danger"
-                                        onClick={logout}
-                                    >
-                                        Logout
+                    <div className="navbar-actions">
+                        <button type="button" className="theme-toggle" onClick={() => setDarkMode((value) => !value)} aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} title={darkMode ? "Light mode" : "Dark mode"}>
+                            <i className={`bi ${darkMode ? "bi-sun-fill" : "bi-moon-stars-fill"}`} />
+                        </button>
+                        {role !== "guest" && (
+                            <>
+                                <Link className="btn btn-light btn-sm" to="/messages"><i className="bi bi-chat-dots me-1" /> My chats</Link>
+                                <Link className="btn btn-light btn-sm position-relative" to="/notifications" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}>
+                                    <i className="bi bi-bell me-1" /> Notifications
+                                    {unreadNotifications > 0 && <span className="badge rounded-pill text-bg-danger ms-1">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
+                                </Link>
+                            </>
+                        )}
+                        {role === "guest" ? (
+                            <div className="navbar-auth-actions">
+                                <Link className="btn btn-outline-primary" to="/login">Login</Link>
+                                <Link className="btn btn-primary" to="/signup">Sign Up</Link>
+                            </div>
+                        ) : (
+                            <div className="navbar-user-actions">
+                                {role === "seller" && <Link className="btn btn-primary btn-sm" to="/seller/new-property"><i className="bi bi-plus-lg me-1" /> Post listing</Link>}
+                                <div className="dropdown">
+                                    <button className="btn btn-light dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                                        <i className="bi bi-person-circle me-1" /> {user?.firstName || "Account"}
                                     </button>
-
-                                </li>
-
-                            </ul>
-
-                        </div></div>
-
-                    }
-
+                                    <ul className="dropdown-menu dropdown-menu-end">
+                                        <li><Link className="dropdown-item" to="/profile">Profile</Link></li>
+                                        <li><button className="dropdown-item text-danger" onClick={logout}>Logout</button></li>
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
-
             </div>
-
         </nav>
 
     );

@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
+const { randomBytes } = require("crypto");
 
 const propertySchema = new mongoose.Schema({
+  propertyId: { type: String, unique: true, sparse: true },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   title: { type: String, required: true, trim: true },
   city: { type: String, required: true, trim: true },
@@ -15,7 +17,8 @@ const propertySchema = new mongoose.Schema({
     coordinates: { type: [Number], default: undefined },
   },
   isAvailable: { type: Boolean, default: true },
-  propertyType: { type: String, enum: ["Independent House","Apartment","Flat","PG","Hostel","Private Room","Shared Room","Studio Apartment","Villa"], default: "Apartment" },
+  propertyType: { type: String, enum: ["Home","PG","Flat","Independent House","Apartment","Hostel","Private Room","Shared Room","Studio Apartment","Villa"], default: "Flat" },
+  configuration: { type: String, enum: ["1RK","1BHK","2BHK","3BHK","4BHK"] },
   status: { type: String, enum: ["draft","pending","approved","rejected","archived"], default: "approved" },
   locality: { type: String, trim: true },
   pinCode: { type: String, trim: true },
@@ -26,6 +29,10 @@ const propertySchema = new mongoose.Schema({
   views: { type: Number, default: 0 },
   savedCount: { type: Number, default: 0 },
 }, { timestamps: true });
+
+propertySchema.pre("validate", function generatePropertyId() {
+  if (!this.propertyId) this.propertyId = `LR-${randomBytes(8).toString("hex").toUpperCase()}`;
+});
 
 propertySchema.index({ location: "2dsphere" });
 

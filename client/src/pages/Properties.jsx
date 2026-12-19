@@ -4,25 +4,30 @@ import toast from "react-hot-toast";
 import { getProperties } from "../services/propertyApi";
 import { getSavedLocation, LOCATION_STORAGE_KEY } from "../services/location";
 
+const propertyTypes = ["Any", "Home", "PG", "Flat"];
+const configurations = ["Any BHK", "1RK", "1BHK", "2BHK", "3BHK", "4BHK"];
 const imageSource = (property) => property.images?.[0] || null;
 
 export const BrowseProperties = () => {
   const [properties, setProperties] = useState([]);
-  const [status, setStatus] = useState("Finding homes near you…");
+  const [status, setStatus] = useState("Find a place to call home");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [searchValue, setSearchValue] = useState("");
-  const locationRef = useRef({});
-  const searchRef = useRef("");
+  const [propertyType, setPropertyType] = useState("Any");
+  const [configuration, setConfiguration] = useState("Any BHK");
+  const [minRent, setMinRent] = useState("");
+  const [maxRent, setMaxRent] = useState("");
+  const filtersRef = useRef({});
   const pageRef = useRef(1);
   const sentinelRef = useRef(null);
 
-  const load = useCallback(async (page, location = locationRef.current, search = searchRef.current) => {
+  const load = useCallback(async (page, filters = filtersRef.current) => {
     try {
       if (page === 1) setLoading(true);
       else setLoadingMore(true);
-      const result = await getProperties({ ...location, search: search || undefined, page, limit: 12 });
+      const result = await getProperties({ ...filters, page, limit: 12 });
       setProperties((items) => page === 1 ? result.properties : [...items, ...result.properties]);
       setHasMore(result.hasMore);
       pageRef.current = page;
@@ -34,29 +39,14 @@ export const BrowseProperties = () => {
     }
   }, []);
 
-  const useCurrentLocation = useCallback((refresh = false) => {
-    const start = (location) => {
-      locationRef.current = location;
-      searchRef.current = "";
-      setSearchValue("");
-      setStatus(location.lat ? "Homes near your current location" : "All available rental homes");
-      load(1, location, "");
-    };
-    const savedLocation = refresh ? null : getSavedLocation();
-    if (savedLocation) return start(savedLocation);
-    if (!navigator.geolocation) return start({});
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const location = { lat: coords.latitude, lng: coords.longitude };
-        localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(location));
-        start(location);
-      },
-      () => start({}),
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
-    );
+  useEffect(() => {
+    const savedLocation = getSavedLocation();
+    const filters = savedLocation ? { lat: savedLocation.lat, lng: savedLocation.lng } : {};
+    filtersRef.current = filters;
+    setStatus(savedLocation ? "Homes near your saved location" : "Find a place to call home");
+    load(1, filters);
   }, [load]);
 
-  useEffect(() => { useCurrentLocation(); }, [useCurrentLocation]);
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting && hasMore && !loading && !loadingMore) load(pageRef.current + 1);
@@ -66,13 +56,65 @@ export const BrowseProperties = () => {
     return () => observer.disconnect();
   }, [hasMore, loading, loadingMore, load]);
 
-  const submitSearch = (event) => {
+  const applyFilters = (event) => {
     event.preventDefault();
+    if (minRent !== "" && maxRent !== "" && Number(minRent) > Number(maxRent)) {
+      toast.error("Maximum budget must be greater than or equal to minimum budget.");
+      return;
+    }
     const search = searchValue.trim();
-    searchRef.current = search;
-    locationRef.current = {};
-    setStatus(search ? `Rental homes matching “${search}”` : "All available rental homes");
-    load(1, {}, search);
+    const isPropertyId = /^LR-[A-Z0-9]+$/i.test(search);
+    const filters = {
+      ...(isPropertyId ? { propertyId: search.toUpperCase() } : search ? { search } : {}),
+      ...(propertyType !== "Any" ? { propertyType } : {}),
+      ...(configuration !== "Any BHK" ? { configuration } : {}),
+      ...(minRent !== "" ? { minRent } : {}),
+      ...(maxRent !== "" ? { maxRent } : {}),
+    };
+    filtersRef.current = filters;
+    setStatus(isPropertyId ? `Property ID: ${search.toUpperCase()}` : search ? `Homes matching “${search}”` : "Available rental homes");
+    load(1, filters);
+  };
+
+  const useCurrentLocation = () => {
+    if (minRent !== "" && maxRent !== "" && Number(minRent) > Number(maxRent)) {
+      toast.error("Maximum budget must be greater than or equal to minimum budget.");
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast.error("Location access is not available in this browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const filters = {
+          lat: coords.latitude,
+          lng: coords.longitude,
+          ...(propertyType !== "Any" ? { propertyType } : {}),
+          ...(configuration !== "Any BHK" ? { configuration } : {}),
+          ...(minRent !== "" ? { minRent } : {}),
+          ...(maxRent !== "" ? { maxRent } : {}),
+        };
+        localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify({ lat: coords.latitude, lng: coords.longitude }));
+        setSearchValue("");
+        filtersRef.current = filters;
+        setStatus("Homes near your current location");
+        load(1, filters);
+      },
+      () => toast.error("Could not get your location. Check your browser location permissions."),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
+    );
+  };
+
+  const resetFilters = () => {
+    setSearchValue("");
+    setPropertyType("Any");
+    setConfiguration("Any BHK");
+    setMinRent("");
+    setMaxRent("");
+    filtersRef.current = {};
+    setStatus("Available rental homes");
+    load(1, {});
   };
 
   const cards = (count) => Array.from({ length: count }, (_, index) => (
@@ -83,37 +125,88 @@ export const BrowseProperties = () => {
   ));
 
   return (
-    <main className="dashboard-page">
-      <div className="container py-5">
+    <main className="dashboard-page browse-properties-page">
+      <div className="container py-4 py-lg-5">
         <p className="eyebrow">{status}</p>
         <h1>Find a place to call home</h1>
-        <form className="d-flex flex-column flex-sm-row gap-2 my-4" onSubmit={submitSearch}>
-          <label className="visually-hidden" htmlFor="property-search">Search city, locality, area, landmark or PIN code</label>
-          <input id="property-search" className="form-control" value={searchValue} onChange={(event) => setSearchValue(event.target.value)} placeholder="Search city, locality, area, landmark or PIN code" />
-          <button className="btn btn-primary" type="submit"><i className="bi bi-search me-1" /> Search</button>
-          <button className="btn btn-outline-secondary" type="button" onClick={() => useCurrentLocation(true)}><i className="bi bi-crosshair me-1" /> Near me</button>
+        <form className="property-search-panel" onSubmit={applyFilters}>
+          <label className="property-search-input">
+            <span className="visually-hidden">Search location or property ID</span>
+            <i className="bi bi-search" />
+            <input value={searchValue} onChange={(event) => setSearchValue(event.target.value)} placeholder="Search location, locality or Property ID (LR-…)" />
+          </label>
+          <button className="btn btn-outline-secondary near-me-btn" type="button" onClick={useCurrentLocation}><i className="bi bi-crosshair me-1" /> Near me</button>
+          <button className="btn btn-primary property-search-submit" type="submit"><i className="bi bi-search me-1" /> Search homes</button>
+          <div className="property-filter-row">
+            <fieldset className="type-filter-group">
+              <legend>Property type</legend>
+              <div className="type-filter-options">
+                {propertyTypes.map((type) => (
+                  <button className={propertyType === type ? "active" : ""} type="button" key={type} onClick={() => setPropertyType(type)} aria-pressed={propertyType === type}>{type}</button>
+                ))}
+              </div>
+            </fieldset>
+            <label className="filter-select">
+              <span>Bedrooms</span>
+              <select value={configuration} onChange={(event) => setConfiguration(event.target.value)}>
+                {configurations.map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+            <label className="filter-budget">
+              <span>Min budget</span>
+              <input aria-label="Minimum monthly rent" type="number" min="0" value={minRent} onChange={(event) => setMinRent(event.target.value)} placeholder="₹ Any" />
+            </label>
+            <label className="filter-budget">
+              <span>Max budget</span>
+              <input aria-label="Maximum monthly rent" type="number" min="0" value={maxRent} onChange={(event) => setMaxRent(event.target.value)} placeholder="₹ Any" />
+            </label>
+            <button type="submit" className="btn btn-outline-primary apply-filters-btn">Apply filters</button>
+            <button type="button" className="btn btn-link reset-filters-btn" onClick={resetFilters}>Clear</button>
+          </div>
         </form>
-        {loading ? <div className="property-grid" aria-label="Loading properties">{cards(6)}</div> : (
+
+        <div className="property-results-heading">
+          <h2>{status}</h2>
+          {!loading && <span>{properties.length}{hasMore ? "+" : ""} properties</span>}
+        </div>
+
+        {loading ? <div className="property-grid" aria-label="Loading properties">{cards(5)}</div> : (
           <>
             <div className="property-grid">
               {properties.map((property) => (
                 <article className="property-card" key={property._id}>
-                  <div className="property-image">
-                    {imageSource(property) ? <img src={imageSource(property)} alt={property.title} /> : <i className="bi bi-house-door" />}
-                    {!property.isAvailable && <span className="sold-badge">Unavailable</span>}
-                  </div>
-                  <div>
-                    <span className="property-city">{property.city}</span>
-                    <h2>{property.title}</h2>
-                    <p>{property.bedrooms} bed · {property.bathrooms} bath</p>
-                    <strong>₹{Number(property.rent).toLocaleString("en-IN")} <small>/ month</small></strong>
-                    <Link className="property-chat-btn" to={`/properties/${property._id}`}>View property details <i className="bi bi-arrow-right" /></Link>
+                  <Link className="property-card-image-link" to={`/properties/${property._id}`} aria-label={`View ${property.title}`}>
+                    <div className="property-image">
+                      {imageSource(property) ? <img src={imageSource(property)} alt={property.title} /> : <i className="bi bi-house-door" />}
+                      {!property.isAvailable && <span className="sold-badge">Unavailable</span>}
+                      <span className="property-image-type">{property.propertyType || "Rental"}</span>
+                    </div>
+                  </Link>
+                  <div className="property-card-copy">
+                    <div className="property-card-title-row">
+                      <div>
+                        <span className="property-city">{property.locality || property.city}</span>
+                        <h3>{property.title}</h3>
+                      </div>
+                      {property.propertyId && <span className="property-id-tag">ID: {property.propertyId}</span>}
+                    </div>
+                    <p className="property-location-line"><i className="bi bi-geo-alt" /> {[property.locality, property.city].filter(Boolean).join(", ")}</p>
+                    <div className="property-summary-facts">
+                      {property.configuration && <span>{property.configuration}</span>}
+                      <span>{property.bedrooms} Bed</span>
+                      <span>{property.bathrooms} Bath</span>
+                      {property.furnishing && <span>{property.furnishing}</span>}
+                    </div>
+                    <div className="property-card-footer">
+                      <strong>₹{Number(property.rent).toLocaleString("en-IN")} <small>/ month</small></strong>
+                      <Link className="property-chat-btn" to={`/properties/${property._id}`}>View details <i className="bi bi-arrow-right" /></Link>
+                    </div>
                   </div>
                 </article>
               ))}
               {loadingMore && cards(3)}
             </div>
-            {properties.length === 0 && <div className="dashboard-empty"><i className="bi bi-house" /><h2>No listings found</h2><p>Try a different city or search area.</p></div>}
+            {properties.length === 0 && <div className="dashboard-empty"><i className="bi bi-house" /><h2>No listings found</h2><p>Try a different area, Property ID, or budget.</p><button className="btn btn-outline-primary" type="button" onClick={resetFilters}>Clear filters</button></div>}
             {hasMore && <div className="scroll-sentinel" ref={sentinelRef}>Loading more homes…</div>}
             {!hasMore && properties.length > 0 && <p className="feed-end">You’ve seen all available listings.</p>}
           </>
