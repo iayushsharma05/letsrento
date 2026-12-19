@@ -1,0 +1,44 @@
+const router = require("express").Router();
+const multer = require("multer");
+const { v2: cloudinary } = require("cloudinary");
+const { CloudinaryStorage } = require("multer-storage-cloudinary");
+const { listProperties, getProperty, createProperty, myProperties } = require("../controllers/property.controller");
+const authenticate = require("../middleware/auth.middleware");
+const requireVerifiedMobile = require("../middleware/verifiedMobile.middleware");
+
+const cloudinaryConfig = {
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY || process.env.CLOUDINARY_API_Key || process.env.CLOUDINARY_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET || process.env.CLOUDINARY_SECRET,
+};
+
+const requireCloudinaryConfig = (req, res, next) => {
+  const missing = Object.entries(cloudinaryConfig)
+    .filter(([, value]) => !value)
+    .map(([key]) => key);
+  if (missing.length) {
+    return res.status(500).json({
+      success: false,
+      message: `Cloudinary is not configured. Missing: ${missing.join(", ")}.`,
+    });
+  }
+  return next();
+};
+
+router.get("/", listProperties);
+router.get("/mine", authenticate, requireVerifiedMobile, myProperties);
+router.get("/:id", getProperty);
+cloudinary.config(cloudinaryConfig);
+const storage = new CloudinaryStorage({ cloudinary, params: { folder: "letsrento/properties", allowed_formats: ["jpg", "jpeg", "png", "webp"] } });
+const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, file.mimetype.startsWith("image/")) });
+const uploadImages = (req, res, next) => {
+  upload.array("images", 5)(req, res, (error) => {
+    if (error) {
+      console.error("Cloudinary upload error:", error);
+      return res.status(400).json({ success: false, message: error.message || "Image upload failed. Check Cloudinary credentials and file type." });
+    }
+    return next();
+  });
+};
+router.post("/", authenticate, requireVerifiedMobile, requireCloudinaryConfig, uploadImages, createProperty);
+module.exports = router;

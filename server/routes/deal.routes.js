@@ -1,0 +1,12 @@
+const router = require("express").Router();
+const authenticate = require("../middleware/auth.middleware");
+const requireVerifiedMobile = require("../middleware/verifiedMobile.middleware");
+const { getDeal, listMyOrders, getConfirmedContacts, createOffer, acceptOffer, rejectOffer, confirmDeal } = require("../controllers/deal.controller");
+router.get("/orders", authenticate, requireVerifiedMobile, listMyOrders);
+router.get("/:propertyId/contacts", authenticate, requireVerifiedMobile, getConfirmedContacts);
+router.get("/:propertyId", authenticate, requireVerifiedMobile, getDeal);
+router.post("/:propertyId/offer", authenticate, requireVerifiedMobile, createOffer);
+router.post("/:propertyId/accept", authenticate, requireVerifiedMobile, acceptOffer);
+router.post("/:propertyId/reject", authenticate, requireVerifiedMobile, rejectOffer);
+router.post("/:propertyId/confirm", authenticate, requireVerifiedMobile, confirmDeal);
+module.exports = router;

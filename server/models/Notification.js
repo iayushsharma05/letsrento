@@ -1,0 +1,18 @@
+const mongoose = require("mongoose");
+
+const notificationSchema = new mongoose.Schema({
+  recipient: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  property: { type: mongoose.Schema.Types.ObjectId, ref: "Property", required: true },
+  type: {
+    type: String,
+    enum: ["message_received", "offer_received", "offer_accepted", "offer_rejected", "deal_confirmed"],
+    required: true,
+  },
+  text: { type: String, trim: true, maxlength: 240, required: true },
+  readAt: Date,
+}, { timestamps: true });
+
+notificationSchema.index({ recipient: 1, createdAt: -1 });
+
+module.exports = mongoose.model("Notification", notificationSchema);

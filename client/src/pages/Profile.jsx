@@ -1,0 +1,9 @@
+import { useState } from "react";
+import toast from "react-hot-toast";
+import { useNavigate } from "react-router-dom";
+import { switchAccount } from "../services/authApi";
+import { useAuth } from "../context/AuthContext";
+
+const Profile = () => { const { user, updateUser } = useAuth(); const [saving, setSaving] = useState(false); const navigate = useNavigate(); const changeMode = async (role) => { const activeRole = user?.activeRole || user?.role; if (role === activeRole) return; try { setSaving(true); const response = await switchAccount(role); updateUser(response.user); toast.success(`Switched to ${role === "tenant" ? "tenant" : "owner"} mode.`); navigate(role === "tenant" ? "/buyer" : "/seller"); } catch (error) { toast.error(error.response?.data?.message || "Could not change mode"); } finally { setSaving(false); } };
+return <main className="dashboard-page"><div className="container py-5 profile-page"><p className="eyebrow">Your account</p><h1>Profile</h1><section className="profile-card"><div className="profile-avatar">{user?.firstName?.[0]}{user?.lastName?.[0]}</div><h2>{user?.firstName} {user?.lastName}</h2><p>{user?.email}</p><div className="profile-details"><span><i className="bi bi-person" /> @{user?.username}</span><span><i className="bi bi-telephone" /> {user?.mobile || user?.phone}</span></div><hr /><h3>Switch your mode</h3><p className="text-muted">Choose how you want to use LetsRento right now.</p><div className="mode-switch"><button className={(user?.activeRole || user?.role) === "tenant" || user?.role === "buyer" ? "active" : ""} disabled={saving} onClick={() => changeMode("tenant")}><i className="bi bi-search-heart" /> Tenant</button><button className={(user?.activeRole || user?.role) === "owner" || user?.role === "seller" ? "active" : ""} disabled={saving} onClick={() => changeMode("owner")}><i className="bi bi-house-add" /> Owner</button></div></section></div></main> };
+export default Profile;

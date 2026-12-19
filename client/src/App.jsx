@@ -1,0 +1,65 @@
+import { Navigate, Route, Routes, useParams, useSearchParams } from "react-router-dom";
+import { useAuth } from "./context/AuthContext";
+import MainLayout from "./components/Layouts/MainLayout";
+import Signup from "./auth/pages/signup";
+import Login from "./auth/pages/login";
+import RoleSelection from "./auth/pages/roleSelection";
+import Dashboard from "./pages/Dashboard";
+import Profile from "./pages/Profile";
+import ForgotPassword from "./auth/pages/forgotPassword";
+import { BrowseProperties, OwnerProperties, PostProperty } from "./pages/Properties";
+import Chat from "./pages/Chat";
+import Inbox from "./pages/Inbox";
+import PropertyDetails from "./pages/PropertyDetails";
+import NotFound from "./pages/NotFound";
+import CompleteProfile from "./pages/CompleteProfile";
+import VerifyAccount from "./pages/VerifyAccount";
+import Notifications from "./pages/Notifications";
+
+const ProtectedRoute = ({ children, needsRole = false }) => {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <main className="auth-page"><div className="skeleton skeleton-chat" /></main>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (needsRole && !user.role) return <Navigate to="/choose-role" replace />;
+  return children;
+};
+
+const RoleRoute = ({ role, children }) => {
+  const { user } = useAuth();
+  const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+  return activeRole === role ? children : <Navigate to={activeRole === "owner" ? "/seller" : "/buyer"} replace />;
+};
+
+const LegacyMessageRedirect = () => {
+  const { propertyId } = useParams();
+  const [searchParams] = useSearchParams();
+  return <Navigate to="/messages/chat" replace state={{ propertyId, participant: searchParams.get("participant") || "" }} />;
+};
+
+function App() {
+  return <Routes>
+    <Route path="/" element={<Signup />} />
+    <Route path="/signup" element={<Signup />} />
+    <Route path="/login" element={<Login />} />
+    <Route path="/verify-account" element={<VerifyAccount />} />
+    <Route path="/forgot-password" element={<ForgotPassword />} />
+    <Route path="/choose-role" element={<ProtectedRoute><RoleSelection /></ProtectedRoute>} />
+    <Route path="/complete-profile" element={<ProtectedRoute><CompleteProfile /></ProtectedRoute>} />
+    <Route path="/properties" element={<><MainLayout /><BrowseProperties /></>} />
+    <Route path="/properties/:propertyId" element={<><MainLayout /><PropertyDetails /></>} />
+    <Route element={<ProtectedRoute needsRole><MainLayout /></ProtectedRoute>}>
+      <Route path="/buyer" element={<RoleRoute role="tenant"><Dashboard role="buyer" /></RoleRoute>} />
+      <Route path="/seller" element={<RoleRoute role="owner"><Dashboard role="seller" /></RoleRoute>} />
+      <Route path="/profile" element={<Profile />} />
+      <Route path="/seller/properties" element={<OwnerProperties />} />
+      <Route path="/seller/new-property" element={<PostProperty />} />
+      <Route path="/messages/chat" element={<Chat />} />
+      <Route path="/messages/:propertyId" element={<LegacyMessageRedirect />} />
+      <Route path="/messages" element={<Inbox />} />
+      <Route path="/notifications" element={<Notifications />} />
+    </Route>
+    <Route path="*" element={<NotFound />} />
+  </Routes>;
+}
+
+export default App;
