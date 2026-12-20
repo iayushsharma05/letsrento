@@ -3,6 +3,7 @@ export const getProperties = async (params) => (await api.get("/properties", { p
 export const getProperty = async (id) => (await api.get(`/properties/${id}`)).data;
 export const getMyProperties = async () => (await api.get("/properties/mine")).data;
 export const createProperty = async (data) => (await api.post("/properties", data, { headers: { "Content-Type": "multipart/form-data" } })).data;
+export const updateProperty = async (id, data) => (await api.patch(`/properties/${id}`, data)).data;
 export const getMessages = async (propertyId, participant) => (await api.get(`/messages/${propertyId}`, { params: participant ? { participant } : {} })).data;
 export const sendMessage = async (propertyId, data) => (await api.post(`/messages/${propertyId}`, data)).data;
 export const getConversations = async () => (await api.get("/messages/conversations")).data;
@@ -17,3 +18,5 @@ export const getNotifications = async () => (await api.get("/notifications")).da
 export const getUnreadNotificationCount = async () => (await api.get("/notifications/unread-count")).data;
 export const markNotificationRead = async (id) => (await api.patch(`/notifications/${id}/read`)).data;
 export const markAllNotificationsRead = async () => (await api.patch("/notifications/read-all")).data;
+export const savePushSubscription = async (subscription) => (await api.post("/notifications/push-subscriptions", subscription)).data;
+export const removePushSubscription = async (endpoint) => (await api.delete("/notifications/push-subscriptions", { data: { endpoint } })).data;

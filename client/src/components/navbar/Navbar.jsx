@@ -46,7 +46,7 @@ const Navbar = () => {
         };
         refreshCount();
         window.addEventListener("letsrento:notifications-updated", refreshCount);
-        const timer = window.setInterval(refreshCount, 30000);
+        const timer = window.setInterval(refreshCount, 10000);
         return () => {
             mounted = false;
             window.removeEventListener("letsrento:notifications-updated", refreshCount);

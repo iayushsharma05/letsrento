@@ -6,6 +6,7 @@ import { getSavedLocation, LOCATION_STORAGE_KEY } from "../services/location";
 
 const propertyTypes = ["Any", "Home", "PG", "Flat"];
 const configurations = ["Any BHK", "1RK", "1BHK", "2BHK", "3BHK", "4BHK"];
+const nearbyRadiusKm = 25;
 const imageSource = (property) => property.images?.[0] || null;
 
 export const BrowseProperties = () => {
@@ -41,9 +42,9 @@ export const BrowseProperties = () => {
 
   useEffect(() => {
     const savedLocation = getSavedLocation();
-    const filters = savedLocation ? { lat: savedLocation.lat, lng: savedLocation.lng } : {};
+    const filters = savedLocation ? { lat: savedLocation.lat, lng: savedLocation.lng, radiusKm: nearbyRadiusKm } : {};
     filtersRef.current = filters;
-    setStatus(savedLocation ? "Homes near your saved location" : "Find a place to call home");
+    setStatus(savedLocation ? `Homes within ${nearbyRadiusKm} km of your saved location` : "Find a place to call home");
     load(1, filters);
   }, [load]);
 
@@ -90,6 +91,7 @@ export const BrowseProperties = () => {
         const filters = {
           lat: coords.latitude,
           lng: coords.longitude,
+          radiusKm: nearbyRadiusKm,
           ...(propertyType !== "Any" ? { propertyType } : {}),
           ...(configuration !== "Any BHK" ? { configuration } : {}),
           ...(minRent !== "" ? { minRent } : {}),
@@ -98,7 +100,7 @@ export const BrowseProperties = () => {
         localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify({ lat: coords.latitude, lng: coords.longitude }));
         setSearchValue("");
         filtersRef.current = filters;
-        setStatus("Homes near your current location");
+        setStatus(`Homes within ${nearbyRadiusKm} km of your current location`);
         load(1, filters);
       },
       () => toast.error("Could not get your location. Check your browser location permissions."),
@@ -107,6 +109,7 @@ export const BrowseProperties = () => {
   };
 
   const resetFilters = () => {
+    localStorage.removeItem(LOCATION_STORAGE_KEY);
     setSearchValue("");
     setPropertyType("Any");
     setConfiguration("Any BHK");

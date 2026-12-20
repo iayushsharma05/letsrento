@@ -1,0 +1,135 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import toast from "react-hot-toast";
+import { getProperty, updateProperty } from "../services/propertyApi";
+import { propertyAmenities } from "./OwnerProperties";
+
+const propertyTypes = ["Home", "PG", "Flat", "Independent House", "Apartment", "Hostel", "Private Room", "Shared Room", "Studio Apartment", "Villa"];
+
+const EditProperty = () => {
+  const { propertyId } = useParams();
+  const navigate = useNavigate();
+  const [form, setForm] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getProperty(propertyId)
+      .then(({ property }) => {
+        if (!active) return;
+        setForm({
+          title: property.title || "",
+          propertyType: property.propertyType || "Flat",
+          configuration: property.configuration || "1BHK",
+          city: property.city || "",
+          address: property.address || "",
+          rent: String(property.rent ?? ""),
+          securityDeposit: String(property.securityDeposit ?? 0),
+          bathrooms: String(property.bathrooms ?? ""),
+          availableFrom: property.availableFrom ? new Date(property.availableFrom).toISOString().slice(0, 10) : "",
+          description: property.description || "",
+          amenities: property.amenities || [],
+        });
+      })
+      .catch(() => {
+        if (active) toast.error("Could not load this property.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [propertyId]);
+
+  const updateField = (event) => {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  };
+
+  const toggleAmenity = (amenity) => {
+    setForm((current) => ({
+      ...current,
+      amenities: current.amenities.includes(amenity)
+        ? current.amenities.filter((item) => item !== amenity)
+        : [...current.amenities, amenity],
+    }));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    try {
+      setSaving(true);
+      const payload = {
+        ...form,
+        rent: Number(form.rent),
+        securityDeposit: Number(form.securityDeposit || 0),
+        bathrooms: Number(form.bathrooms),
+        bedrooms: form.configuration === "1RK" ? 1 : Number(form.configuration.slice(0, 1)),
+        availableFrom: form.availableFrom || null,
+      };
+      const response = await updateProperty(propertyId, payload);
+      if (response.noChanges) toast("No property details changed.");
+      else if (response.notificationWarning) toast.error(response.notificationWarning);
+      else if (response.notifiedCount) toast.success(`Property updated. ${response.notifiedCount} interested renter(s) notified.`);
+      else toast.success("Property details updated.");
+      navigate("/seller/properties");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not update this property.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <main className="dashboard-page"><div className="container py-5"><div className="skeleton skeleton-title" /><div className="skeleton skeleton-chat" /></div></main>;
+  }
+  if (!form) {
+    return <main className="dashboard-page"><div className="container py-5"><h1>Listing unavailable</h1><Link to="/seller/properties">Back to your listings</Link></div></main>;
+  }
+
+  return (
+    <main className="dashboard-page edit-property-page">
+      <div className="container py-5">
+        <Link className="property-back-link" to="/seller/properties"><i className="bi bi-arrow-left" /> Back to your listings</Link>
+        <p className="eyebrow">Owner workspace</p>
+        <h1>Edit property</h1>
+        <p className="edit-property-lead">People who have messaged you about this listing will be notified after you save changes.</p>
+        <form className="property-form edit-property-form" onSubmit={submit}>
+          <fieldset disabled={saving}>
+            <label>Property title<input required name="title" value={form.title} onChange={updateField} /></label>
+            <div className="form-row">
+              <label>Property type<select name="propertyType" value={form.propertyType} onChange={updateField}>{propertyTypes.map((item) => <option key={item}>{item}</option>)}</select></label>
+              <label>Configuration<select name="configuration" value={form.configuration} onChange={updateField}>{["1RK", "1BHK", "2BHK", "3BHK", "4BHK"].map((item) => <option key={item}>{item}</option>)}</select></label>
+            </div>
+            <div className="form-row">
+              <label>City<input required name="city" value={form.city} onChange={updateField} /></label>
+              <label>Property address<input required name="address" value={form.address} onChange={updateField} /></label>
+            </div>
+            <div className="form-row">
+              <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={updateField} /></label>
+              <label>Security deposit<input min="0" type="number" name="securityDeposit" value={form.securityDeposit} onChange={updateField} /></label>
+            </div>
+            <div className="form-row">
+              <label>Bathrooms<input required min="0" type="number" name="bathrooms" value={form.bathrooms} onChange={updateField} /></label>
+              <label>Move-in date<input type="date" name="availableFrom" value={form.availableFrom} onChange={updateField} /></label>
+            </div>
+            <label>Description<textarea required name="description" value={form.description} onChange={updateField} /></label>
+            <label>Amenities &amp; features</label>
+            <div className="listing-choice-buttons amenity-choice-buttons">
+              {propertyAmenities.map(({ label, icon }) => (
+                <button type="button" className={form.amenities.includes(label) ? "active" : ""} key={label} onClick={() => toggleAmenity(label)} aria-pressed={form.amenities.includes(label)}>
+                  <i className={`bi ${icon}`} /> {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="edit-property-actions">
+            <Link className="btn btn-light" to="/seller/properties">Cancel</Link>
+            <button className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
+          </div>
+        </form>
+      </div>
+    </main>
+  );
+};
+
+export default EditProperty;

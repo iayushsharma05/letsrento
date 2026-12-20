@@ -156,6 +156,8 @@ const publicUser = (user) => ({
   phone: user.phone,
   mobile: user.mobile,
   mobileVerified: user.mobileVerified,
+  profilePicture: user.profilePicture || "",
+  createdAt: user.createdAt,
   gender: user.gender || "",
   city: user.city || "",
   profileComplete: Boolean(user.profileComplete),
@@ -163,9 +165,6 @@ const publicUser = (user) => ({
   activeRole: user.activeRole || (user.role === "seller" ? "owner" : user.role === "buyer" ? "tenant" : user.role),
   roles: user.roles && user.roles.length ? user.roles : (user.role === "seller" || user.role === "owner" ? ["owner"] : user.role === "buyer" || user.role === "tenant" ? ["tenant"] : []),
 });
-
-const createToken = (userId) =>
-  require("jsonwebtoken").sign({ userId }, process.env.JWT_SECRET, { expiresIn: "30d" });
 
 const sessionCookieOptions = {
   httpOnly: true,
@@ -194,14 +193,13 @@ const login = async (req, res) => {
     }
     // Existing accounts created before role selection default to renter mode.
     if (!user.role) { user.role = "buyer"; await user.save(); }
-    const token = createToken(user._id);
-    res.cookie("letsrento_session", token, sessionCookieOptions);
+    const tokens = await issueSession(user, res);
     const publicAccount = publicUser(user);
     const needsProfile = !user.firstName || !user.lastName || !user.city;
     return res.json({
       success: true,
       message: "Welcome back!",
-      token,
+      token: tokens.accessToken,
       user: publicAccount,
       needsProfile,
       redirectTo: needsProfile ? "/complete-profile" : user.activeRole === "owner" ? "/seller" : "/buyer",
@@ -382,11 +380,11 @@ const issueSession = async (user, res) => {
   const jwt = require("jsonwebtoken");
   if (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET) throw new Error("Token secrets are not configured.");
   const accessToken = jwt.sign({ userId: user._id.toString(), role: user.activeRole || user.role }, process.env.JWT_SECRET, { expiresIn: "15m" });
-  const refreshToken = jwt.sign({ userId: user._id.toString(), type: "refresh" }, process.env.JWT_REFRESH_SECRET, { expiresIn: "30d" });
+  const refreshToken = jwt.sign({ userId: user._id.toString(), type: "refresh" }, process.env.JWT_REFRESH_SECRET, { expiresIn: "90d" });
   user.refreshTokenHash = await bcrypt.hash(refreshToken, 12);
   await user.save();
   res.cookie("letsrento_session", accessToken, { ...sessionCookieOptions, maxAge: 15 * 60 * 1000 });
-  res.cookie("letsrento_refresh", refreshToken, { ...sessionCookieOptions, maxAge: 30 * 24 * 60 * 60 * 1000 });
+  res.cookie("letsrento_refresh", refreshToken, { ...sessionCookieOptions, maxAge: 90 * 24 * 60 * 60 * 1000 });
   return { accessToken, refreshToken };
 };
 
@@ -720,8 +718,24 @@ const updateProfile = async (req, res) => {
   }
 };
 
+const updateProfilePicture = async (req, res) => {
+  if (!req.file?.path) return res.status(400).json({ success: false, message: "Choose an image to upload." });
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.auth.userId,
+      { $set: { profilePicture: req.file.path } },
+      { new: true, runValidators: true }
+    );
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    return res.json({ success: true, user: publicUser(user) });
+  } catch (error) {
+    console.error("Profile picture update error:", error);
+    return res.status(500).json({ success: false, message: "Could not update your profile picture." });
+  }
+};
+
 module.exports = {
   signup, login, logout, getCurrentUser, selectRole, sendResetOtp, resetPassword, authenticate,
   sendMobileOtp, verifyMobileOtp, googleSignIn, sendVerificationOtp, verifyAuthOtp,
-  switchAccount, refreshSession, updateProfile,
+  switchAccount, refreshSession, updateProfile, updateProfilePicture,
 };

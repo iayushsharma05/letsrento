@@ -48,6 +48,7 @@ const userSchema = new mongoose.Schema(
     },
     gender: { type: String, enum: ["Male","Female","Non-binary","Prefer not to say",""], default: "" },
     city: { type: String, trim: true, default: "" },
+    profilePicture: { type: String, trim: true, maxlength: 2048 },
     profileComplete: { type: Boolean, default: false },
 
     otpHash: String,

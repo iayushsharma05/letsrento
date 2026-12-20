@@ -1,6 +1,8 @@
 const jwt = require("jsonwebtoken");
+const Message = require("../models/Message");
 const Property = require("../models/Property");
 const User = require("../models/User");
+const notifyUser = require("../services/notification.service");
 
 const publicLocationText = (property) => {
   const locality = property.locality?.trim();
@@ -19,7 +21,7 @@ const userIdFromRequest = (req) => {
 
 const listProperties = async (req, res) => {
   try {
-    const { lat, lng, search, city, locality, minRent, maxRent, propertyType, configuration, propertyId } = req.query;
+    const { lat, lng, radiusKm, search, city, locality, minRent, maxRent, propertyType, configuration, propertyId } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(24, Math.max(1, Number(req.query.limit) || 12));
     const query = { status: { $in: ["approved", null] } };
@@ -39,18 +41,36 @@ const listProperties = async (req, res) => {
     if (minRent || maxRent) query.rent = {};
     if (minRent) query.rent.$gte = Number(minRent);
     if (maxRent) query.rent.$lte = Number(maxRent);
-    let properties;
-    properties = await Property.find(query).populate("owner", "firstName lastName").sort({ createdAt: -1 });
-    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
+    let properties = await Property.find(query).populate("owner", "firstName lastName").sort({ createdAt: -1 });
+    const hasLocationFilter = lat != null || lng != null;
+    if (hasLocationFilter) {
+      const latitude = Number(lat);
+      const longitude = Number(lng);
+      if (
+        lat == null || lng == null || String(lat).trim() === "" || String(lng).trim() === ""
+        || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
+        || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
+      ) {
+        return res.status(400).json({ success: false, message: "Enter valid nearby-search coordinates." });
+      }
+      const requestedRadius = Number(radiusKm);
+      const maxDistanceKm = Number.isFinite(requestedRadius) && requestedRadius > 0
+        ? Math.min(requestedRadius, 100)
+        : 25;
       const radians = (value) => (value * Math.PI) / 180;
       const distance = (property) => {
         const coordinates = property.location?.coordinates;
         if (!coordinates || coordinates.length !== 2) return Number.MAX_SAFE_INTEGER;
         const [propertyLng, propertyLat] = coordinates;
-        const a = Math.sin(radians(propertyLat - Number(lat)) / 2) ** 2 + Math.cos(radians(Number(lat))) * Math.cos(radians(propertyLat)) * Math.sin(radians(propertyLng - Number(lng)) / 2) ** 2;
-        return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        const a = Math.sin(radians(propertyLat - latitude) / 2) ** 2 + Math.cos(radians(latitude)) * Math.cos(radians(propertyLat)) * Math.sin(radians(propertyLng - longitude) / 2) ** 2;
+        const safeA = Math.min(1, Math.max(0, a));
+        return 6371 * 2 * Math.atan2(Math.sqrt(safeA), Math.sqrt(1 - safeA));
       };
-      properties.sort((a, b) => distance(a) - distance(b));
+      properties = properties
+        .map((property) => ({ property, distance: distance(property) }))
+        .filter((entry) => entry.distance <= maxDistanceKm)
+        .sort((a, b) => a.distance - b.distance)
+        .map((entry) => entry.property);
     }
     const start = (page - 1) * limit;
     const pageProperties = properties.slice(start, start + limit).map((property) => {
@@ -77,7 +97,8 @@ const createProperty = async (req, res) => {
   try {
     const owner = userIdFromRequest(req);
     const user = await User.findById(owner);
-    if (!user || !["owner", "seller"].includes(user.activeRole || user.role)) return res.status(403).json({ success: false, message: "Switch to property-owner mode before listing a property." });
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") return res.status(403).json({ success: false, message: "Switch to owner mode before listing a property." });
     const latitudeInput = req.body.latitude == null ? "" : String(req.body.latitude).trim();
     const longitudeInput = req.body.longitude == null ? "" : String(req.body.longitude).trim();
     const hasCoordinates = Boolean(latitudeInput || longitudeInput);
@@ -102,13 +123,108 @@ const createProperty = async (req, res) => {
     const property = await Property.create({ ...propertyFields, owner, amenities, images: req.files?.map((file) => file.path) || [], location });
     res.status(201).json({ success: true, message: "Property listed successfully.", property });
   } catch (error) {
-    if (error.name === "ValidationError") return res.status(400).json({ success: false, message: "Please complete all property details." });
+    if (error.name === "ValidationError") {
+      console.error("Property validation error:", error);
+      const details = Object.values(error.errors || {}).map(({ path, message }) => `${path}: ${message}`);
+      return res.status(400).json({ success: false, message: details.length ? `Please check ${details.join("; ")}.` : "Please complete all property details." });
+    }
     console.error("Property creation error:", error);
     return res.status(500).json({ success: false, message: "Could not list property. Please try again." });
+  }
+};
+
+const updateProperty = async (req, res) => {
+  try {
+    const owner = req.auth.userId;
+    const user = await User.findById(owner).select("role activeRole");
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") return res.status(403).json({ success: false, message: "Switch to owner mode before editing a property." });
+    const property = await Property.findOne({ _id: req.params.id, owner });
+    if (!property) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+
+    const editableFields = [
+      "title", "propertyType", "configuration", "city", "address", "rent",
+      "bedrooms", "bathrooms", "description", "securityDeposit", "availableFrom",
+      "locality", "pinCode", "furnishing", "maintenanceCharges",
+    ];
+    const updates = {};
+    editableFields.forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(req.body, field)) updates[field] = req.body[field];
+    });
+    if (Object.prototype.hasOwnProperty.call(req.body, "amenities")) {
+      updates.amenities = req.body.amenities == null ? [] : [].concat(req.body.amenities);
+    }
+
+    const latitudeInput = req.body.latitude == null ? "" : String(req.body.latitude).trim();
+    const longitudeInput = req.body.longitude == null ? "" : String(req.body.longitude).trim();
+    if (latitudeInput || longitudeInput) {
+      const latitude = Number(latitudeInput);
+      const longitude = Number(longitudeInput);
+      if (
+        !latitudeInput || !longitudeInput
+        || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
+        || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
+      ) {
+        return res.status(400).json({ success: false, message: "Enter valid map coordinates or leave both coordinates blank." });
+      }
+      updates.location = { type: "Point", coordinates: [longitude, latitude] };
+    }
+
+    const numericFields = new Set(["rent", "bedrooms", "bathrooms", "securityDeposit", "maintenanceCharges"]);
+    const hasChanges = Object.entries(updates).some(([field, value]) => {
+      const currentValue = property.get(field);
+      if (field === "availableFrom") {
+        const asTimestamp = (date) => date == null || date === "" ? null : new Date(date).getTime();
+        return asTimestamp(currentValue) !== asTimestamp(value);
+      }
+      if (numericFields.has(field)) return Number(currentValue) !== Number(value);
+      if (Array.isArray(value)) return JSON.stringify(currentValue || []) !== JSON.stringify(value);
+      if (field === "location") return JSON.stringify(currentValue?.toObject?.() || currentValue) !== JSON.stringify(value);
+      return String(currentValue ?? "") !== String(value ?? "");
+    });
+    if (!hasChanges) return res.json({ success: true, property, notifiedCount: 0, noChanges: true });
+
+    const updatedProperty = await Property.findByIdAndUpdate(
+      property._id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
+
+    let notificationWarning;
+    let notifiedCount = 0;
+    try {
+      const [senders, recipients] = await Promise.all([
+        Message.distinct("sender", { property: property._id, sender: { $ne: owner } }),
+        Message.distinct("recipient", { property: property._id, recipient: { $ne: owner } }),
+      ]);
+      const interestedUsers = [...new Set([...senders, ...recipients].map(String))]
+        .filter((userId) => userId !== String(owner));
+      const notificationResults = await Promise.all(interestedUsers.map((recipient) => notifyUser({
+        recipient,
+        actor: owner,
+        property: property._id,
+        type: "property_updated",
+        text: `The owner updated details for ${updatedProperty.title}.`,
+      })));
+      notifiedCount = notificationResults.filter(Boolean).length;
+      if (notificationResults.some((created) => !created)) notificationWarning = "Property updated, but some renters could not be notified.";
+    } catch (error) {
+      console.error("Property update notification error:", error);
+      notificationWarning = "Property updated, but interested renters could not be notified.";
+    }
+
+    return res.json({ success: true, property: updatedProperty, notifiedCount, notificationWarning });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const details = Object.values(error.errors || {}).map(({ path, message }) => `${path}: ${message}`);
+      return res.status(400).json({ success: false, message: details.length ? `Please check ${details.join("; ")}.` : "Property details are invalid." });
+    }
+    console.error("Property update error:", error);
+    return res.status(500).json({ success: false, message: "Could not update this property." });
   }
 };
 const myProperties = async (req, res) => {
   try { const properties = await Property.find({ owner: userIdFromRequest(req) }).sort({ createdAt: -1 }); res.json({ success: true, properties }); }
   catch (error) { res.status(401).json({ success: false, message: "Authentication is required." }); }
 };
-module.exports = { listProperties, getProperty, createProperty, myProperties };
+module.exports = { listProperties, getProperty, createProperty, updateProperty, myProperties };

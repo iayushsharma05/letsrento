@@ -15,6 +15,11 @@ export const sendMobileOtp = async (mobile) => (await api.post("/auth/otp/send",
 export const verifyMobileOtp = async (mobile, otp) => (await api.post("/auth/otp/verify", { mobile, otp })).data;
 export const switchAccount = async (role) => (await api.post("/auth/switch-account", { role })).data;
 export const updateProfile = async (profile) => (await api.patch("/auth/profile", profile)).data;
+export const updateProfilePicture = async (file) => {
+  const formData = new FormData();
+  formData.append("profilePicture", file);
+  return (await api.put("/auth/profile/picture", formData, { headers: { "Content-Type": "multipart/form-data" } })).data;
+};
 export const googleSignIn = async (credential) => (await api.post("/auth/google", { credential })).data;
 export const sendVerificationOtp = async (verificationToken, mobile) =>
   (await api.post("/auth/verification/otp/send", { verificationToken, mobile })).data;

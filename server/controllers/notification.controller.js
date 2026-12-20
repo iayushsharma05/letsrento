@@ -1,4 +1,6 @@
 const Notification = require("../models/Notification");
+const PushSubscription = require("../models/PushSubscription");
+const { pushConfigured } = require("../services/push.service");
 
 const listNotifications = async (req, res) => {
   try {
@@ -52,4 +54,44 @@ const markAllRead = async (req, res) => {
   }
 };
 
-module.exports = { listNotifications, unreadCount, markRead, markAllRead };
+const savePushSubscription = async (req, res) => {
+  if (!pushConfigured) return res.status(503).json({ success: false, message: "Push notifications are not configured on the server." });
+  const { endpoint, keys, expirationTime } = req.body;
+  if (typeof endpoint !== "string" || !endpoint.startsWith("https://") || !keys?.p256dh || !keys?.auth) {
+    return res.status(400).json({ success: false, message: "A valid browser push subscription is required." });
+  }
+  try {
+    await PushSubscription.findOneAndUpdate(
+      { endpoint },
+      {
+        $set: {
+          user: req.auth.userId,
+          endpoint,
+          keys: { p256dh: keys.p256dh, auth: keys.auth },
+          expirationTime: Number.isFinite(expirationTime) ? expirationTime : null,
+        },
+      },
+      { upsert: true, new: true, runValidators: true }
+    );
+    return res.json({ success: true, message: "Push notifications enabled for this device." });
+  } catch (error) {
+    console.error("Push subscription save failed:", error);
+    return res.status(500).json({ success: false, message: "Could not enable push notifications." });
+  }
+};
+
+const removePushSubscription = async (req, res) => {
+  const { endpoint } = req.body;
+  if (typeof endpoint !== "string" || !endpoint.startsWith("https://")) {
+    return res.status(400).json({ success: false, message: "A valid browser push subscription is required." });
+  }
+  try {
+    await PushSubscription.deleteOne({ user: req.auth.userId, endpoint });
+    return res.json({ success: true, message: "Push notifications disabled for this device." });
+  } catch (error) {
+    console.error("Push subscription removal failed:", error);
+    return res.status(500).json({ success: false, message: "Could not disable push notifications." });
+  }
+};
+
+module.exports = { listNotifications, unreadCount, markRead, markAllRead, savePushSubscription, removePushSubscription };

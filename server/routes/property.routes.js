@@ -2,7 +2,7 @@ const router = require("express").Router();
 const multer = require("multer");
 const { v2: cloudinary } = require("cloudinary");
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
-const { listProperties, getProperty, createProperty, myProperties } = require("../controllers/property.controller");
+const { listProperties, getProperty, createProperty, updateProperty, myProperties } = require("../controllers/property.controller");
 const authenticate = require("../middleware/auth.middleware");
 const requireVerifiedMobile = require("../middleware/verifiedMobile.middleware");
 
@@ -28,6 +28,7 @@ const requireCloudinaryConfig = (req, res, next) => {
 router.get("/", listProperties);
 router.get("/mine", authenticate, requireVerifiedMobile, myProperties);
 router.get("/:id", getProperty);
+router.patch("/:id", authenticate, requireVerifiedMobile, updateProperty);
 cloudinary.config(cloudinaryConfig);
 const storage = new CloudinaryStorage({ cloudinary, params: { folder: "letsrento/properties", allowed_formats: ["jpg", "jpeg", "png", "webp"] } });
 const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, file.mimetype.startsWith("image/")) });

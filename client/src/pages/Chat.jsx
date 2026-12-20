@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { acceptOffer, confirmDeal, createOffer, getConfirmedDealContact, getConversations, getDeal, getMessages, rejectOffer, sendMessage } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
@@ -15,13 +15,15 @@ const getStoredChat = () => {
 
 const Chat = () => {
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const storedChat = useMemo(getStoredChat, []);
-  const propertyId = location.state?.propertyId || storedChat?.propertyId;
+  const searchParticipant = searchParams.get("participant") || "";
+  const propertyId = location.state?.propertyId || searchParams.get("propertyId") || storedChat?.propertyId;
   const { user } = useAuth();
 
   const [data, setData] = useState(null);
   const [conversations, setConversations] = useState([]);
-  const [participant, setParticipant] = useState(location.state?.participant || storedChat?.participant || "");
+  const [participant, setParticipant] = useState(location.state?.participant || searchParticipant || storedChat?.participant || "");
   const [deal, setDeal] = useState(null);
   const [confirmedContact, setConfirmedContact] = useState(null);
   const [text, setText] = useState("");
@@ -64,29 +66,31 @@ const Chat = () => {
     return () => { active = false; };
   }, [isDealConfirmed, propertyId, participant, isOwner]);
 
-  // Fetches core message and deal data simultaneously
   const loadChatData = useCallback(async (selectedParticipant) => {
     setConfirmedContact(null);
     setData(null);
     setDeal(null);
     try {
-      const [messagesRes, dealRes] = await Promise.all([
-        getMessages(propertyId, selectedParticipant),
-        getDeal(propertyId, isOwner ? selectedParticipant : undefined),
-      ]);
+      const messagesRes = await getMessages(propertyId, selectedParticipant);
       setData(messagesRes);
-      setDeal(dealRes.deal);
     } catch {
       toast.error("Could not open this conversation");
+      return;
+    }
+    try {
+      const dealRes = await getDeal(propertyId, isOwner ? selectedParticipant : undefined);
+      setDeal(dealRes.deal);
+    } catch {
+      setDeal(null);
+      toast.error("Messages loaded, but offer details could not be loaded.");
     }
   }, [propertyId, isOwner]);
 
   // Orchestrates initial setup for buyers and sellers
   useEffect(() => {
     if (!propertyId) return;
-    const navigationState = location.state?.propertyId === propertyId ? location.state : storedChat;
     const initializeChat = async () => {
-      let selectedParticipant = navigationState?.participant || "";
+      let selectedParticipant = location.state?.participant || searchParticipant || storedChat?.participant || "";
 
       if (isOwner) {
         try {
@@ -107,7 +111,38 @@ const Chat = () => {
     };
 
     initializeChat();
-  }, [propertyId, isOwner, location.key, location.state, loadChatData]);
+  }, [propertyId, isOwner, location.key, location.state, searchParticipant, storedChat, loadChatData]);
+
+  useEffect(() => {
+    if (!propertyId || (isOwner && !participant)) return undefined;
+    let active = true;
+    let refreshErrorShown = false;
+    const refreshMessages = async () => {
+      try {
+        const result = await getMessages(propertyId, participant);
+        if (!active) return;
+        refreshErrorShown = false;
+        setData((current) => {
+          const messages = new Map((current?.messages || []).map((message) => [message._id, message]));
+          result.messages.forEach((message) => messages.set(message._id, message));
+          return {
+            ...result,
+            messages: [...messages.values()].sort((first, second) => new Date(first.createdAt) - new Date(second.createdAt)),
+          };
+        });
+      } catch {
+        if (active && !refreshErrorShown) {
+          toast.error("Could not refresh messages. Retrying…");
+          refreshErrorShown = true;
+        }
+      }
+    };
+    const timer = window.setInterval(refreshMessages, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [propertyId, participant, isOwner]);
 
   useEffect(() => {
     if (propertyId) sessionStorage.setItem("letsrento_active_chat", JSON.stringify({ propertyId, participant }));
@@ -131,6 +166,7 @@ const Chat = () => {
         messages: [...current.messages, result.message],
       }));
       setText("");
+      window.dispatchEvent(new Event("letsrento:notifications-updated"));
       if (result.notificationWarning) toast.error(result.notificationWarning);
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not send message");

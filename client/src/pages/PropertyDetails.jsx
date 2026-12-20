@@ -9,6 +9,8 @@ const PropertyDetails = () => {
   const { propertyId } = useParams();
   const [property, setProperty] = useState(null);
   const [error, setError] = useState("");
+  const [viewerIndex, setViewerIndex] = useState(null);
+  const [zoom, setZoom] = useState(1);
   const { user } = useAuth();
 
   useEffect(() => {
@@ -16,6 +18,17 @@ const PropertyDetails = () => {
       .then(({ property: listing }) => setProperty(listing))
       .catch(() => setError("This property could not be found."));
   }, [propertyId]);
+
+  useEffect(() => {
+    if (viewerIndex === null) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setViewerIndex(null);
+      if (event.key === "ArrowRight") setViewerIndex((current) => (current + 1) % (property?.images?.length || 1));
+      if (event.key === "ArrowLeft") setViewerIndex((current) => (current - 1 + (property?.images?.length || 1)) % (property?.images?.length || 1));
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [viewerIndex, property?.images?.length]);
 
   if (error) return <main className="dashboard-page"><div className="container py-5"><h1>Listing unavailable</h1><p>{error}</p><Link to="/properties">Browse properties</Link></div></main>;
   if (!property) return <main className="dashboard-page"><div className="container py-5"><div className="skeleton skeleton-title" /><div className="skeleton skeleton-chat" /></div></main>;
@@ -58,7 +71,10 @@ const PropertyDetails = () => {
 
             <section className={`property-gallery ${property.images?.length > 1 ? "has-gallery" : ""} ${property.images?.length === 2 ? "image-count-2" : property.images?.length > 2 ? "image-count-many" : ""}`} aria-label="Property photos">
               {property.images?.length ? property.images.slice(0, 5).map((image, index) => (
-                <img key={image} src={image} alt={`${property.title} photo ${index + 1}`} />
+                <button type="button" className="property-gallery-image" key={image} onClick={() => { setViewerIndex(index); setZoom(1); }} aria-label={`Open photo ${index + 1} of ${property.title}`}>
+                  <img src={image} alt={`${property.title} photo ${index + 1}`} />
+                  <span><i className="bi bi-arrows-fullscreen" /> View photo</span>
+                </button>
               )) : <div className="property-gallery-empty"><i className="bi bi-house-door" /><span>No photos available</span></div>}
             </section>
 
@@ -151,6 +167,30 @@ const PropertyDetails = () => {
           </aside>
         </div>
       </div>
+      {viewerIndex !== null && property.images?.[viewerIndex] && (
+        <div className="property-image-viewer" role="dialog" aria-modal="true" aria-label="Property photo viewer" onClick={() => setViewerIndex(null)}>
+          <button type="button" className="property-viewer-close" onClick={() => setViewerIndex(null)} aria-label="Close photo viewer"><i className="bi bi-x-lg" /></button>
+          <div className="property-viewer-content" onClick={(event) => event.stopPropagation()}>
+            <div className="property-viewer-toolbar">
+              <span>{viewerIndex + 1} / {property.images.length}</span>
+              <div>
+                <button type="button" onClick={() => setZoom((current) => Math.max(1, current - 0.25))} aria-label="Zoom out"><i className="bi bi-zoom-out" /></button>
+                <button type="button" onClick={() => setZoom((current) => Math.min(3, current + 0.25))} aria-label="Zoom in"><i className="bi bi-zoom-in" /></button>
+                <button type="button" onClick={() => setZoom(1)} aria-label="Reset zoom"><i className="bi bi-arrows-angle-contract" /></button>
+              </div>
+            </div>
+            <div className="property-viewer-stage">
+              <img src={property.images[viewerIndex]} alt={`${property.title} photo ${viewerIndex + 1}`} style={{ transform: `scale(${zoom})` }} />
+            </div>
+            {property.images.length > 1 && (
+              <>
+                <button type="button" className="property-viewer-nav previous" onClick={() => { setViewerIndex((current) => (current - 1 + property.images.length) % property.images.length); setZoom(1); }} aria-label="Previous photo"><i className="bi bi-chevron-left" /></button>
+                <button type="button" className="property-viewer-nav next" onClick={() => { setViewerIndex((current) => (current + 1) % property.images.length); setZoom(1); }} aria-label="Next photo"><i className="bi bi-chevron-right" /></button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../services/propertyApi";
+import { disablePushNotifications, enablePushNotifications, getDevicePushSubscription, isPushSupported } from "../services/pushNotifications";
 
 const iconByType = {
   message_received: "bi-chat-dots",
@@ -9,6 +10,7 @@ const iconByType = {
   offer_accepted: "bi-check-circle",
   offer_rejected: "bi-x-circle",
   deal_confirmed: "bi-house-check",
+  property_updated: "bi-pencil-square",
 };
 
 const Notifications = () => {
@@ -17,6 +19,8 @@ const Notifications = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [pushStatus, setPushStatus] = useState("checking");
+  const [pushSaving, setPushSaving] = useState(false);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -33,9 +37,44 @@ const Notifications = () => {
 
   useEffect(() => {
     loadNotifications();
-    const timer = window.setInterval(loadNotifications, 30000);
+    const timer = window.setInterval(loadNotifications, 10000);
     return () => window.clearInterval(timer);
   }, [loadNotifications]);
+
+  useEffect(() => {
+    let active = true;
+    if (!isPushSupported()) {
+      setPushStatus("unsupported");
+      return () => { active = false; };
+    }
+    getDevicePushSubscription()
+      .then((subscription) => {
+        if (active) setPushStatus(subscription && Notification.permission === "granted" ? "enabled" : "disabled");
+      })
+      .catch(() => {
+        if (active) setPushStatus("unavailable");
+      });
+    return () => { active = false; };
+  }, []);
+
+  const togglePushNotifications = async () => {
+    try {
+      setPushSaving(true);
+      if (pushStatus === "enabled") {
+        await disablePushNotifications();
+        setPushStatus("disabled");
+        toast.success("Push notifications disabled on this device.");
+      } else {
+        await enablePushNotifications();
+        setPushStatus("enabled");
+        toast.success("Push notifications enabled on this device.");
+      }
+    } catch (pushError) {
+      toast.error(pushError.response?.data?.message || pushError.message || "Could not update push notifications.");
+    } finally {
+      setPushSaving(false);
+    }
+  };
 
   const openNotification = async (notification) => {
     try {
@@ -81,14 +120,23 @@ const Notifications = () => {
           <div>
             <p className="text-primary text-uppercase small fw-semibold mb-1">Activity center</p>
             <h1 className="h3 fw-bold mb-0">Notifications</h1>
-            <p className="text-secondary mb-0 mt-1">Messages and rental-offer updates, separate from your chat inbox.</p>
+            <p className="text-secondary mb-0 mt-1">Messages and rental-offer updates. Enable push on each device to receive alerts when LetsRento is closed.</p>
           </div>
-          {unreadCount > 0 && (
-            <button type="button" className="btn btn-outline-primary" disabled={saving} onClick={handleMarkAllRead}>
-              Mark all as read
-            </button>
-          )}
+          <div className="d-flex flex-wrap gap-2">
+            {isPushSupported() && (
+              <button type="button" className="btn btn-outline-primary" disabled={pushSaving || pushStatus === "checking"} onClick={togglePushNotifications}>
+                <i className={`bi ${pushStatus === "enabled" ? "bi-bell-slash" : "bi-bell"} me-1`} />
+                {pushSaving ? "Updating…" : pushStatus === "enabled" ? "Disable on this device" : "Enable on this device"}
+              </button>
+            )}
+            {unreadCount > 0 && (
+              <button type="button" className="btn btn-outline-primary" disabled={saving} onClick={handleMarkAllRead}>
+                Mark all as read
+              </button>
+            )}
+          </div>
         </div>
+        {pushStatus === "unsupported" && <p className="text-secondary small mb-3">Push notifications are unavailable in this browser or app configuration.</p>}
 
         {error && (
           <div className="alert alert-warning">

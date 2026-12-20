@@ -3,10 +3,11 @@ import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { createProperty, getMyProperties } from "../services/propertyApi";
 import { reverseGeocode, searchLocations } from "../services/location";
+import { useAuth } from "../context/AuthContext";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
-const amenities = [
+export const propertyAmenities = [
   { label: "Wi-Fi", icon: "bi-wifi" },
   { label: "Lift", icon: "bi-arrow-up-down" },
   { label: "Parking", icon: "bi-p-circle" },
@@ -28,11 +29,14 @@ const emptyForm = {
   city: "",
   address: "",
   rent: "",
+  securityDeposit: "0",
   bathrooms: "",
+  availableFrom: "",
   description: "",
 };
 
 export const OwnerProperties = ({ mode = "listings" }) => {
+  const { user } = useAuth();
   const [properties, setProperties] = useState([]);
   const [files, setFiles] = useState([]);
   const [location, setLocation] = useState({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
@@ -47,6 +51,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [form, setForm] = useState(emptyForm);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [createdPropertyId, setCreatedPropertyId] = useState("");
+  const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+  const isOwnerMode = activeRole === "owner";
 
   const load = useCallback(async () => {
     try {
@@ -165,6 +171,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (!isOwnerMode) return toast.error("Switch to owner mode from your profile before posting.");
     if (!files.length) return toast.error("Add at least one property image.");
     if (!hasLocation) return toast.error("Choose the property location using search, detect location, or the map.");
 
@@ -172,7 +179,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       setPublishing(true);
       setCreatedPropertyId("");
       const payload = new FormData();
-      Object.entries(form).forEach(([key, value]) => payload.append(key, value));
+      Object.entries(form).forEach(([key, value]) => {
+        if (value || !["availableFrom", "securityDeposit"].includes(key)) payload.append(key, value);
+      });
       payload.append("bedrooms", form.configuration === "1RK" ? "1" : form.configuration.slice(0, 1));
       payload.append("latitude", location.latitude);
       payload.append("longitude", location.longitude);
@@ -230,6 +239,10 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         <div className="form-row">
           <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={update} /></label>
           <label>Bathrooms<input required min="0" type="number" name="bathrooms" value={form.bathrooms} onChange={update} /></label>
+        </div>
+        <div className="form-row">
+          <label>Security deposit<input min="0" type="number" name="securityDeposit" value={form.securityDeposit} onChange={update} /></label>
+          <label>Move-in date<input type="date" name="availableFrom" value={form.availableFrom} onChange={update} /></label>
         </div>
         <label>
           Property images
@@ -292,7 +305,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         <fieldset className="listing-choice-fieldset amenities-fieldset">
           <legend>Amenities &amp; features</legend>
           <div className="listing-choice-buttons amenity-choice-buttons">
-            {amenities.map(({ label, icon }) => (
+            {propertyAmenities.map(({ label, icon }) => (
               <button
                 type="button"
                 className={selectedAmenities.includes(label) ? "active" : ""}
@@ -307,7 +320,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           <small>Select all features available at this property.</small>
         </fieldset>
       </fieldset>
-      <button className="signup-btn" disabled={publishing}>
+      <button className="signup-btn" disabled={publishing || !isOwnerMode}>
         {publishing ? <><span className="spinner-border spinner-border-sm" /> Publishing…</> : <>Publish property <i className="bi bi-arrow-right" /></>}
       </button>
     </form>
@@ -328,9 +341,12 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       <div className="property-facts">
         <span>{form.configuration}</span>
         <span>{form.bathrooms || "–"} Bathrooms</span>
+        <span>{Number(form.securityDeposit) ? `₹${Number(form.securityDeposit).toLocaleString("en-IN")} deposit` : "No deposit"}</span>
+        <span>{form.availableFrom ? `From ${new Date(`${form.availableFrom}T00:00:00`).toLocaleDateString("en-IN")}` : "Move-in immediately"}</span>
         <strong>{form.rent ? `₹${Number(form.rent).toLocaleString("en-IN")} / month` : "Monthly rent"}</strong>
       </div>
       <p className="listing-preview-description">{form.description || "Your property description will appear here."}</p>
+      {selectedAmenities.length > 0 && <div className="property-highlight-pills">{selectedAmenities.map((amenity) => <span key={amenity}>{amenity}</span>)}</div>}
       <small className="text-secondary">This preview is only visible to you while creating the listing.</small>
     </aside>
   );
@@ -341,22 +357,49 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         <p className="eyebrow">Owner workspace</p>
         <h1>{mode === "post" ? "Post a new listing" : "My listings"}</h1>
         {mode === "post" ? (
-          <div className="post-property-layout">
-            {postForm}
-            {listingPreview}
-          </div>
+          <>
+            {!isOwnerMode && <div className="alert alert-info mt-3">You are currently in tenant mode. <Link to="/profile" className="alert-link">Switch to owner mode</Link> to publish a property.</div>}
+            <div className="post-property-layout">
+              {postForm}
+              {listingPreview}
+            </div>
+          </>
         ) : (
           <section className="my-listings-page">
-            <h2 className="my-properties-title">Your listings ({loadingListings ? "…" : properties.length})</h2>
+            <header className="my-listings-header">
+              <div>
+                <p className="eyebrow">Owner workspace</p>
+                <h2 className="my-properties-title">Your listings</h2>
+                <p className="my-listings-count">{loadingListings ? "Loading listings…" : `${properties.length} ${properties.length === 1 ? "property" : "properties"} listed`}</p>
+              </div>
+              <Link className="btn btn-primary" to="/seller/new-property"><i className="bi bi-plus-lg me-1" /> Add property</Link>
+            </header>
             {loadingListings ? (
               <><div className="skeleton skeleton-line" /><div className="skeleton skeleton-line" /></>
             ) : properties.length ? properties.map((property) => (
-              <article className="my-property" key={property._id}>
-                <i className="bi bi-house-check" />
-                <div>
-                  <strong>{property.title}</strong>
-                  <span>{property.city} · ₹{Number(property.rent).toLocaleString("en-IN")}/month · ID: {property.propertyId || property._id}</span>
-                  <Link to="/messages/chat" state={{ propertyId: property._id }}>Open messages</Link>
+              <article className="my-property-card" key={property._id}>
+                <Link className="my-property-image" to={`/properties/${property._id}`} aria-label={`View ${property.title}`}>
+                  {property.images?.[0] ? <img src={property.images[0]} alt="" /> : <i className="bi bi-house-door" />}
+                </Link>
+                <div className="my-property-copy">
+                  <div className="my-property-title-row">
+                    <div>
+                      <span className="property-city">{property.locality || property.city}</span>
+                      <h3>{property.title}</h3>
+                    </div>
+                    <strong className="my-property-price">₹{Number(property.rent).toLocaleString("en-IN")}<small> / month</small></strong>
+                  </div>
+                  <p>{property.city} · {property.configuration || `${property.bedrooms} bedrooms`} · {property.bathrooms} bathrooms</p>
+                  <div className="my-property-facts">
+                    <span><i className="bi bi-shield-check" /> Deposit ₹{Number(property.securityDeposit || 0).toLocaleString("en-IN")}</span>
+                    <span><i className="bi bi-calendar-event" /> {property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Available immediately"}</span>
+                    {property.propertyId && <span><i className="bi bi-hash" /> {property.propertyId}</span>}
+                  </div>
+                  <div className="my-property-actions">
+                    <Link className="btn btn-outline-primary btn-sm" to={`/seller/properties/${property._id}/edit`}><i className="bi bi-pencil me-1" /> Edit listing</Link>
+                    <Link className="btn btn-light btn-sm" to={`/properties/${property._id}`}><i className="bi bi-eye me-1" /> View listing</Link>
+                    <Link className="btn btn-light btn-sm" to="/messages/chat" state={{ propertyId: property._id }}><i className="bi bi-chat-dots me-1" /> Messages</Link>
+                  </div>
                 </div>
               </article>
             )) : (

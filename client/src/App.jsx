@@ -6,6 +6,7 @@ import Login from "./auth/pages/login";
 import RoleSelection from "./auth/pages/roleSelection";
 import Dashboard from "./pages/Dashboard";
 import Profile from "./pages/Profile";
+import EditProperty from "./pages/EditProperty";
 import ForgotPassword from "./auth/pages/forgotPassword";
 import { BrowseProperties, OwnerProperties, PostProperty } from "./pages/Properties";
 import Chat from "./pages/Chat";
@@ -52,6 +53,7 @@ function App() {
       <Route path="/seller" element={<RoleRoute role="owner"><Dashboard role="seller" /></RoleRoute>} />
       <Route path="/profile" element={<Profile />} />
       <Route path="/seller/properties" element={<OwnerProperties />} />
+      <Route path="/seller/properties/:propertyId/edit" element={<RoleRoute role="owner"><EditProperty /></RoleRoute>} />
       <Route path="/seller/new-property" element={<PostProperty />} />
       <Route path="/messages/chat" element={<Chat />} />
       <Route path="/messages/:propertyId" element={<LegacyMessageRedirect />} />
