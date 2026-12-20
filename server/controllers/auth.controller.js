@@ -680,13 +680,18 @@ const refreshSession = async (req, res) => {
     if (!refreshToken) return res.status(401).json({ success: false, message: "Refresh session is missing." });
     const jwt = require("jsonwebtoken");
     const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+    if (payload.type !== "refresh") return res.status(401).json({ success: false, message: "Refresh session is invalid." });
     const user = await User.findById(payload.userId);
     if (user && !user.mobileVerified) return res.status(403).json({ success: false, verificationRequired: true, message: "Verify your mobile number before continuing." });
     if (!user?.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) return res.status(401).json({ success: false, message: "Refresh session is invalid." });
     const tokens = await issueSession(user, res);
     return res.json({ success: true, token: tokens.accessToken, user: publicUser(user) });
   } catch (error) {
-    return res.status(401).json({ success: false, message: "Refresh session is invalid or expired." });
+    if (["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(error.name)) {
+      return res.status(401).json({ success: false, message: "Refresh session is invalid or expired." });
+    }
+    console.error("Session refresh failed:", error);
+    return res.status(500).json({ success: false, message: "Could not refresh the session." });
   }
 };
 

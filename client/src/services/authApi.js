@@ -11,6 +11,7 @@ export const requestPasswordOtp = async (email) => (await api.post("/auth/forgot
 export const resetPassword = async (data) => (await api.post("/auth/reset-password", data)).data;
 export const logoutUser = async () => (await api.post("/auth/logout")).data;
 export const getCurrentUser = async () => (await api.get("/auth/me")).data;
+export const refreshSession = async () => (await api.post("/auth/refresh")).data;
 export const sendMobileOtp = async (mobile) => (await api.post("/auth/otp/send", { mobile })).data;
 export const verifyMobileOtp = async (mobile, otp) => (await api.post("/auth/otp/verify", { mobile, otp })).data;
 export const switchAccount = async (role) => (await api.post("/auth/switch-account", { role })).data;
