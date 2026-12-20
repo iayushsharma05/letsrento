@@ -1,6 +1,21 @@
 const mongoose = require("mongoose");
 const { randomBytes } = require("crypto");
 
+const propertyAmenities = [
+  "Wi-Fi",
+  "Lift",
+  "Parking",
+  "Power backup",
+  "24/7 security",
+  "Furnished",
+  "Air conditioning",
+  "Gym",
+  "Swimming pool",
+  "Pet friendly",
+  "Washing machine",
+  "Geyser",
+];
+
 const propertySchema = new mongoose.Schema({
   propertyId: { type: String, unique: true, sparse: true },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -11,6 +26,7 @@ const propertySchema = new mongoose.Schema({
   bedrooms: { type: Number, required: true, min: 0 },
   bathrooms: { type: Number, required: true, min: 0 },
   description: { type: String, required: true, trim: true },
+  amenities: [{ type: String, enum: propertyAmenities, trim: true }],
   images: [{ type: String }],
   location: {
     type: { type: String, enum: ["Point"], default: "Point" },

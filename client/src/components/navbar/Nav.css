@@ -82,6 +82,55 @@
     font-size: 1.25rem;
 }
 
+.dark-mode .navbar {
+    color-scheme: dark;
+    background: #111827;
+}
+
+.dark-mode .navbar-brand,
+.dark-mode .navbar .nav-link,
+.dark-mode .navbar-toggler {
+    color: #e5e7eb;
+}
+
+.dark-mode .navbar .nav-link:hover,
+.dark-mode .navbar .nav-link:focus {
+    color: #ff8a5f;
+}
+
+.dark-mode .theme-toggle,
+.dark-mode .navbar .btn-light {
+    color: #e5e7eb;
+    background: #1f2937;
+    border-color: #374151;
+}
+
+.dark-mode .theme-toggle:hover,
+.dark-mode .navbar .btn-light:hover {
+    color: #fff;
+    background: #374151;
+}
+
+.dark-mode .navbar-toggler,
+.dark-mode .navbar-collapse {
+    border-color: #374151;
+}
+
+.dark-mode .navbar .dropdown-menu {
+    background: #1f2937;
+    border-color: #374151;
+}
+
+.dark-mode .navbar .dropdown-item {
+    color: #e5e7eb;
+}
+
+.dark-mode .navbar .dropdown-item:hover,
+.dark-mode .navbar .dropdown-item:focus {
+    color: #fff;
+    background: #374151;
+}
+
 @media (min-width: 992px) {
     .navbar-collapse {
         display: flex !important;

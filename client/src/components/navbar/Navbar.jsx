@@ -81,7 +81,7 @@ const Navbar = () => {
                         ))}
                     </ul>
                     <div className="navbar-actions">
-                        <button type="button" className="theme-toggle" onClick={() => setDarkMode((value) => !value)} aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} title={darkMode ? "Light mode" : "Dark mode"}>
+                        <button type="button" className="theme-toggle" onClick={() => setDarkMode((value) => !value)} aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={darkMode} title={darkMode ? "Light mode" : "Dark mode"}>
                             <i className={`bi ${darkMode ? "bi-sun-fill" : "bi-moon-stars-fill"}`} />
                         </button>
                         {role !== "guest" && (

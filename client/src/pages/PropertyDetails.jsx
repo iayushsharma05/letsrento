@@ -27,9 +27,10 @@ const PropertyDetails = () => {
   const latitude = hasCoordinates ? coordinates[1] : "";
   const longitude = hasCoordinates ? coordinates[0] : "";
   const locationText = [property.locality, property.city].filter(Boolean).join(", ");
+  const exactLocationText = property.address || locationText || property.city;
   const mapLink = hasCoordinates
     ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`
-    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationText || property.city)}`;
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(exactLocationText)}`;
   const features = [
     { icon: "bi-door-open", value: property.configuration || `${property.bedrooms} Bed`, label: "Configuration" },
     { icon: "bi-droplet", value: `${property.bathrooms} Bath`, label: "Bathrooms" },
@@ -81,6 +82,16 @@ const PropertyDetails = () => {
               </div>
             </section>
 
+            {property.amenities?.length > 0 && (
+              <section className="property-detail-section" aria-label="Amenities and features">
+                <h2>Amenities &amp; features</h2>
+                <p className="property-section-subtitle">Features selected by the owner</p>
+                <div className="property-highlight-pills">
+                  {property.amenities.map((amenity) => <span key={amenity}><i className="bi bi-check2-circle" /> {amenity}</span>)}
+                </div>
+              </section>
+            )}
+
             <section className="property-detail-section">
               <h2>About this property</h2>
               <p className="property-detail-description">{property.description}</p>
@@ -103,19 +114,19 @@ const PropertyDetails = () => {
 
             <section className="property-detail-section property-detail-map" aria-labelledby="property-map-title">
               <div className="property-map-header">
-                <div><h2 id="property-map-title">Where you'll live</h2><p>{locationText || property.city} — property pin selected by the owner</p></div>
+                <div><h2 id="property-map-title">Exact property location</h2><p>{exactLocationText} — location selected by the owner</p></div>
                 <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Open in Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>
               </div>
               {hasCoordinates ? (
                 <Suspense fallback={<div className="property-map-frame map-empty">Loading map…</div>}>
-                  <PropertyMap latitude={latitude} longitude={longitude} height={300} />
+                  <PropertyMap latitude={latitude} longitude={longitude} height={300} zoom={17} />
                 </Suspense>
               ) : (
                 <div className="property-map-frame">
-                  <iframe title={`Map showing ${locationText || property.city}`} src={`https://maps.google.com/maps?q=${encodeURIComponent(locationText || property.city)}&z=14&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+                  <iframe title={`Map showing ${exactLocationText}`} src={`https://maps.google.com/maps?q=${encodeURIComponent(exactLocationText)}&z=17&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
                 </div>
               )}
-              <small>{hasCoordinates ? "Exact location selected by the property owner." : "Approximate area based on the property address."}</small>
+              <small>{hasCoordinates ? "Exact location selected by the property owner." : "Map location based on the property address."}</small>
             </section>
           </div>
 

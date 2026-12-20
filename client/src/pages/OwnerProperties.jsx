@@ -1,9 +1,25 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { createProperty, getMyProperties } from "../services/propertyApi";
+import { reverseGeocode, searchLocations } from "../services/location";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
+
+const amenities = [
+  { label: "Wi-Fi", icon: "bi-wifi" },
+  { label: "Lift", icon: "bi-arrow-up-down" },
+  { label: "Parking", icon: "bi-p-circle" },
+  { label: "Power backup", icon: "bi-lightning-charge" },
+  { label: "24/7 security", icon: "bi-shield-check" },
+  { label: "Furnished", icon: "bi-lamp" },
+  { label: "Air conditioning", icon: "bi-snow" },
+  { label: "Gym", icon: "bi-activity" },
+  { label: "Swimming pool", icon: "bi-water" },
+  { label: "Pet friendly", icon: "bi-heart" },
+  { label: "Washing machine", icon: "bi-droplet" },
+  { label: "Geyser", icon: "bi-thermometer-half" },
+];
 
 const emptyForm = {
   title: "",
@@ -16,37 +32,20 @@ const emptyForm = {
   description: "",
 };
 
-const toMapQuery = (form, location) => {
-  const hasCoordinates = location.latitude !== "" || location.longitude !== "";
-  const latitude = Number(location.latitude);
-  const longitude = Number(location.longitude);
-  if (hasCoordinates) {
-    if (
-      location.latitude !== ""
-      && location.longitude !== ""
-      && Number.isFinite(latitude)
-      && Number.isFinite(longitude)
-      && latitude >= -90
-      && latitude <= 90
-      && longitude >= -180
-      && longitude <= 180
-    ) {
-      return `${latitude},${longitude}`;
-    }
-    return "";
-  }
-  return [form.address, form.city].filter(Boolean).join(", ");
-};
-
 export const OwnerProperties = ({ mode = "listings" }) => {
   const [properties, setProperties] = useState([]);
   const [files, setFiles] = useState([]);
-  const [location, setLocation] = useState({ latitude: "", longitude: "" });
-  const [locationStatus, setLocationStatus] = useState("Add map coordinates or use the property address to preview its location.");
+  const [location, setLocation] = useState({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
+  const [locationQuery, setLocationQuery] = useState("");
+  const [locationResults, setLocationResults] = useState([]);
+  const [searchingLocation, setSearchingLocation] = useState(false);
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [locationStatus, setLocationStatus] = useState("Search for the property address or detect its location.");
   const [loadingListings, setLoadingListings] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [previewImage, setPreviewImage] = useState("");
   const [form, setForm] = useState(emptyForm);
+  const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [createdPropertyId, setCreatedPropertyId] = useState("");
 
   const load = useCallback(async () => {
@@ -72,52 +71,102 @@ export const OwnerProperties = ({ mode = "listings" }) => {
     return () => URL.revokeObjectURL(imageUrl);
   }, [files]);
 
-  const mapQuery = useMemo(() => toMapQuery(form, location), [form, location]);
-  const mapLink = mapQuery
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`
+  const hasLocation = location.latitude !== "" && location.longitude !== "";
+  const mapLink = hasLocation
+    ? `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`
     : "";
 
   const update = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
   };
 
-  const updateCoordinate = (event) => {
-    setLocation((current) => ({ ...current, [event.target.name]: event.target.value }));
-    setLocationStatus("Map preview updates when both coordinates are valid.");
+  const applyLocation = (result) => {
+    const address = result.address || {};
+    const city = address.city || address.town || address.village || address.municipality || address.county || "";
+    const locality = address.suburb || address.neighbourhood || address.city_district || address.hamlet || "";
+    setLocation({
+      latitude: String(result.latitude),
+      longitude: String(result.longitude),
+      locality,
+      pinCode: address.postcode || "",
+      label: result.label || "Selected map pin",
+    });
+    setForm((current) => ({
+      ...current,
+      ...(result.label ? { address: result.label } : {}),
+      ...(city ? { city } : {}),
+    }));
+    setLocationStatus(result.label ? `Selected: ${result.label}` : "Location pin selected. Add the property address and city below.");
+    setLocationResults([]);
+  };
+
+  const searchPropertyLocation = async () => {
+    const query = locationQuery.trim();
+    if (!query) {
+      setLocationStatus("Enter an address, area, or landmark to search.");
+      return;
+    }
+    try {
+      setSearchingLocation(true);
+      setLocationResults([]);
+      setLocationStatus("Searching locations…");
+      const results = await searchLocations(query);
+      setLocationResults(results);
+      setLocationStatus(results.length ? "Choose the matching property location." : "No matching location found. Try a more specific search.");
+    } catch {
+      setLocationStatus("Location search failed. Try again or select the pin on the map.");
+    } finally {
+      setSearchingLocation(false);
+    }
   };
 
   const useCurrentLocation = () => {
     if (!navigator.geolocation) {
-      setLocationStatus("Location access is not available in this browser. Enter coordinates or use the address preview.");
+      setLocationStatus("Location access is unavailable in this browser. Search for the property or select it on the map.");
       return;
     }
-    setLocationStatus("Getting your location…");
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setLocation({ latitude: String(coords.latitude), longitude: String(coords.longitude) });
-        setLocationStatus("Coordinates added. Check the map pin before publishing.");
-      },
-      () => setLocationStatus("Could not get your location. Enter coordinates or use the address preview."),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
+    setDetectingLocation(true);
+    setLocationStatus("Detecting your location…");
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      try {
+        const result = await reverseGeocode(coords.latitude, coords.longitude);
+        applyLocation({ ...result, latitude: coords.latitude, longitude: coords.longitude });
+      } catch {
+        applyLocation({ latitude: coords.latitude, longitude: coords.longitude });
+        setLocationStatus("Location detected. Add the street address and city, then check the pin.");
+      } finally {
+        setDetectingLocation(false);
+      }
+    }, (error) => {
+      setDetectingLocation(false);
+      setLocationStatus(error.code === error.PERMISSION_DENIED
+        ? "Location permission was denied. Search for the property or select it on the map."
+        : "Could not detect your location. Search for the property or select it on the map.");
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  };
+
+  const selectMapLocation = async ({ latitude, longitude }) => {
+    setLocation((current) => ({ ...current, latitude: String(latitude), longitude: String(longitude), label: "Selected map pin" }));
+    setLocationStatus("Pin selected. Looking up the address…");
+    try {
+      const result = await reverseGeocode(latitude, longitude);
+      applyLocation({ ...result, latitude, longitude });
+    } catch {
+      setLocation((current) => ({ ...current, latitude: String(latitude), longitude: String(longitude), label: "Selected map pin" }));
+      setLocationStatus("Pin selected. Add the street address and city below.");
+    }
+  };
+
+  const toggleAmenity = (amenity) => {
+    setSelectedAmenities((current) => current.includes(amenity)
+      ? current.filter((item) => item !== amenity)
+      : [...current, amenity]);
   };
 
   const submit = async (event) => {
     event.preventDefault();
     if (!files.length) return toast.error("Add at least one property image.");
-
-    const hasLatitude = location.latitude.trim() !== "";
-    const hasLongitude = location.longitude.trim() !== "";
-    if (hasLatitude !== hasLongitude) {
-      return toast.error("Enter both latitude and longitude, or leave both blank.");
-    }
-    if (hasLatitude) {
-      const latitude = Number(location.latitude);
-      const longitude = Number(location.longitude);
-      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-        return toast.error("Enter valid map coordinates.");
-      }
-    }
+    if (!hasLocation) return toast.error("Choose the property location using search, detect location, or the map.");
 
     try {
       setPublishing(true);
@@ -125,18 +174,21 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       const payload = new FormData();
       Object.entries(form).forEach(([key, value]) => payload.append(key, value));
       payload.append("bedrooms", form.configuration === "1RK" ? "1" : form.configuration.slice(0, 1));
-      if (hasLatitude && hasLongitude) {
-        payload.append("latitude", location.latitude);
-        payload.append("longitude", location.longitude);
-      }
+      payload.append("latitude", location.latitude);
+      payload.append("longitude", location.longitude);
+      if (location.locality) payload.append("locality", location.locality);
+      if (location.pinCode) payload.append("pinCode", location.pinCode);
+      selectedAmenities.forEach((amenity) => payload.append("amenities", amenity));
       files.forEach((file) => payload.append("images", file));
       const { property } = await createProperty(payload);
       setCreatedPropertyId(property?.propertyId || "");
       toast.success(property?.propertyId ? `Property listed. ID: ${property.propertyId}` : "Property listed successfully.");
       setFiles([]);
       setForm(emptyForm);
-      setLocation({ latitude: "", longitude: "" });
-      setLocationStatus("Add map coordinates or use the property address to preview its location.");
+      setLocation({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
+      setLocationQuery("");
+      setSelectedAmenities([]);
+      setLocationStatus("Search for the property address or detect its location.");
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not list property");
     } finally {
@@ -187,34 +239,73 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         <section className="map-location-editor" aria-labelledby="map-location-title">
           <div className="d-flex justify-content-between align-items-start gap-2">
             <div>
-              <h2 id="map-location-title">Property map location</h2>
-              <p>Click the map to place the exact property pin. You can also use your current location or adjust the coordinates below.</p>
+              <h2 id="map-location-title">Property location</h2>
+              <p>Search for the address, detect your current location, or tap the map to place the exact property pin.</p>
             </div>
-            <button type="button" className="btn btn-sm btn-outline-primary flex-shrink-0" onClick={useCurrentLocation}>
-              <i className="bi bi-crosshair me-1" /> Use my location
+            <button type="button" className="btn btn-sm btn-outline-primary flex-shrink-0" onClick={useCurrentLocation} disabled={detectingLocation}>
+              <i className="bi bi-crosshair me-1" /> {detectingLocation ? "Detecting…" : "Detect location"}
             </button>
           </div>
-          <div className="coordinate-fields">
-            <label>Latitude<input type="number" step="any" min="-90" max="90" name="latitude" value={location.latitude} onChange={updateCoordinate} placeholder="e.g. 19.0760" /></label>
-            <label>Longitude<input type="number" step="any" min="-180" max="180" name="longitude" value={location.longitude} onChange={updateCoordinate} placeholder="e.g. 72.8777" /></label>
+          <div className="location-search">
+            <input
+              aria-label="Search property location"
+              value={locationQuery}
+              onChange={(event) => setLocationQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  searchPropertyLocation();
+                }
+              }}
+              placeholder="Search address, area, or landmark"
+            />
+            <button type="button" className="btn btn-primary" onClick={searchPropertyLocation} disabled={searchingLocation}>
+              <i className={`bi ${searchingLocation ? "bi-hourglass-split" : "bi-search"} me-1`} />
+              {searchingLocation ? "Searching…" : "Search"}
+            </button>
           </div>
+          {locationResults.length > 0 && (
+            <div className="location-search-results" role="listbox" aria-label="Location search results">
+              {locationResults.map((result) => (
+                <button type="button" role="option" aria-selected="false" key={`${result.latitude}-${result.longitude}`} onClick={() => applyLocation(result)}>
+                  <i className="bi bi-geo-alt" /> {result.label}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="location-status"><i className="bi bi-geo-alt me-1" />{locationStatus}</p>
+          {location.label && <p className="selected-location"><i className="bi bi-check-circle-fill me-1" />Selected property pin: {location.label}</p>}
           <Suspense fallback={<div className="property-map-frame map-empty">Loading map…</div>}>
             <PropertyMap
               latitude={location.latitude}
               longitude={location.longitude}
-              onSelect={({ latitude, longitude }) => {
-                setLocation({ latitude: String(latitude.toFixed(6)), longitude: String(longitude.toFixed(6)) });
-                setLocationStatus("Exact map pin selected.");
-              }}
+              onSelect={selectMapLocation}
             />
           </Suspense>
-          {mapLink && <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Check this location in Google Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>}
+          <small>Location search by <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>.</small>
+          {mapLink && <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Check this pin in Google Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>}
         </section>
         <label>
           Description
           <textarea required name="description" value={form.description} onChange={update} placeholder="Describe the property, amenities and nearby landmarks." />
         </label>
+        <fieldset className="listing-choice-fieldset amenities-fieldset">
+          <legend>Amenities &amp; features</legend>
+          <div className="listing-choice-buttons amenity-choice-buttons">
+            {amenities.map(({ label, icon }) => (
+              <button
+                type="button"
+                className={selectedAmenities.includes(label) ? "active" : ""}
+                key={label}
+                onClick={() => toggleAmenity(label)}
+                aria-pressed={selectedAmenities.includes(label)}
+              >
+                <i className={`bi ${icon}`} /> {label}
+              </button>
+            ))}
+          </div>
+          <small>Select all features available at this property.</small>
+        </fieldset>
       </fieldset>
       <button className="signup-btn" disabled={publishing}>
         {publishing ? <><span className="spinner-border spinner-border-sm" /> Publishing…</> : <>Publish property <i className="bi bi-arrow-right" /></>}

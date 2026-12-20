@@ -70,10 +70,7 @@ const getProperty = async (req, res) => {
   let ownerCanView = false;
   if (req.auth?.userId) ownerCanView = String(property.owner._id) === String(req.auth.userId);
   const safeProperty = property.toObject();
-  if (!ownerCanView) {
-    safeProperty.address = publicLocationText(safeProperty);
-    delete safeProperty.pinCode;
-  }
+  if (!ownerCanView) delete safeProperty.pinCode;
   res.json({ success: true, property: safeProperty });
 };
 const createProperty = async (req, res) => {
@@ -101,11 +98,13 @@ const createProperty = async (req, res) => {
     const location = coordinatesValid ? { type: "Point", coordinates: [longitude, latitude] } : undefined;
     const propertyFields = { ...req.body };
     delete propertyFields.propertyId;
-    const property = await Property.create({ ...propertyFields, owner, images: req.files?.map((file) => file.path) || [], location });
+    const amenities = req.body.amenities == null ? [] : [].concat(req.body.amenities);
+    const property = await Property.create({ ...propertyFields, owner, amenities, images: req.files?.map((file) => file.path) || [], location });
     res.status(201).json({ success: true, message: "Property listed successfully.", property });
   } catch (error) {
     if (error.name === "ValidationError") return res.status(400).json({ success: false, message: "Please complete all property details." });
-    res.status(401).json({ success: false, message: "You need to log in to list a property." });
+    console.error("Property creation error:", error);
+    return res.status(500).json({ success: false, message: "Could not list property. Please try again." });
   }
 };
 const myProperties = async (req, res) => {
