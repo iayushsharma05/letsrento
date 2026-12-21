@@ -51,9 +51,11 @@ With `NODE_ENV=development`, the local server creates a Web Push key pair in the
 
 On Render, set a matching `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in the backend environment. Keep the pair stable across deploys. If the installation has no keys, generate them once from the server directory with `npx web-push generate-vapid-keys`. Keep the private key out of version control and the frontend. The client obtains only the public key from the authenticated API. Set `VAPID_SUBJECT` to a monitored mailto address.
 
+Deploy the API before the frontend. Check `/api/health` on both the backend and frontend origins for `pushConfigured: true`. A missing field indicates an older build. A false value means the backend needs its VAPID key pair. The authenticated app loads `GET /api/notifications/push-key` before registering the device with `POST /api/notifications/push-subscriptions`. If the older API only supports registration, the client can use a matching `VITE_VAPID_PUBLIC_KEY` at build time until the backend is updated. This fallback applies only when the key route returns 404.
+
 Use HTTPS and open **Notifications → Enable on this device** in the installed app or Chrome. Grant permission and use **Test device alert** to check local notification settings. To check delivery, send a message from a separate test account while the receiving app is in the background. Tapping the alert should open that chat. Android controls sound for Chrome and the installed app.
 
-Run the offline server tests from the repository root with `node --test server/test/*.test.js`.
+Run the offline tests from the repository root with `node --test server/test/*.test.js client/test/*.test.js`.
 
 ## Production checks
 

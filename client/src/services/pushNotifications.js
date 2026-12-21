@@ -1,13 +1,9 @@
 import api from "./api";
 import { removePushSubscription, savePushSubscription } from "./propertyApi";
+import { loadPushKey } from "./pushKey";
 
 export const isPushSupported = () => window.isSecureContext &&
   "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-
-const toApplicationServerKey = (key) => {
-  const base64 = key.replace(/-/g, "+").replace(/_/g, "/");
-  return Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")), (char) => char.charCodeAt(0));
-};
 
 const getRegistration = async () => {
   await navigator.serviceWorker.register("/sw.js");
@@ -26,8 +22,7 @@ const syncDevice = async (userId, enabled) => {
   const key = "letsrento:push:" + userId;
   if (!enabled && (Notification.permission !== "granted" || localStorage.getItem(key) === "off" ||
     (!subscription && localStorage.getItem(key) !== "on"))) return null;
-  const { data } = await api.get("/notifications/push-key");
-  const applicationServerKey = toApplicationServerKey(data.publicKey);
+  const applicationServerKey = await loadPushKey(api, import.meta.env.VITE_VAPID_PUBLIC_KEY);
   const current = subscription?.options?.applicationServerKey;
   if (subscription && ((current && (current.byteLength !== applicationServerKey.length ||
     new Uint8Array(current).some((byte, i) => byte !== applicationServerKey[i]))) ||
@@ -37,7 +32,15 @@ const syncDevice = async (userId, enabled) => {
   }
   subscription ||= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   if (JSON.parse(localStorage.getItem("letsrento_user") || "null")?.id !== userId) return null;
-  await savePushSubscription(subscription.toJSON());
+  try {
+    const result = await savePushSubscription(subscription.toJSON());
+    if (!result?.success) throw new Error("The server did not confirm device registration. Please try again.");
+  } catch (error) {
+    if (error.response?.status === 404) {
+      throw new Error("This server cannot register devices yet. You can still see notifications here.");
+    }
+    throw error;
+  }
   localStorage.setItem(key, "on");
   return subscription;
 };
@@ -57,7 +60,9 @@ export const enablePushNotifications = async (userId) => {
   if (!isPushSupported()) throw new Error("Use Chrome over HTTPS to enable alerts.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("Allow LetsRento notifications in Chrome site settings.");
-  return syncDevice(userId, true);
+  const subscription = await syncDevice(userId, true);
+  if (!subscription) throw new Error("Your account changed. Reopen Notifications and try again.");
+  return subscription;
 };
 
 export const disablePushNotifications = async (userId, signingOut = false) => {

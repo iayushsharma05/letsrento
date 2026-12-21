@@ -10,6 +10,7 @@ const messageRoutes = require("./routes/message.routes");
 const dealRoutes = require("./routes/deal.routes");
 const notificationRoutes = require("./routes/notification.routes");
 const paymentRoutes = require("./routes/payment.routes");
+const { pushConfigured } = require("./services/push.service");
 
 const app = express();
 
@@ -36,7 +37,10 @@ app.use(
 // Routes
 app.get("/api/health", (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
-  return res.status(connected ? 200 : 503).json({ status: connected ? "ok" : "database-unavailable" });
+  return res.status(connected ? 200 : 503).json({
+    status: connected ? "ok" : "database-unavailable",
+    pushConfigured,
+  });
 });
 app.use("/api/auth", authRoutes);
 app.use("/api/properties", propertyRoutes);
