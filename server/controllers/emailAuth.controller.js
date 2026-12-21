@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const mongoose = require("mongoose");
 const validator = require("validator");
 const User = require("../models/User");
+const RefreshSession = require("../models/RefreshSession");
 const PendingRegistration = require("../models/PendingRegistration");
 const PasswordResetChallenge = require("../models/PasswordResetChallenge");
 const { issueSession, publicUser, sessionCookieOptions } = require("./auth.controller");
@@ -592,6 +593,7 @@ const resetPassword = async (req, res) => {
       user.sessionVersion = (user.sessionVersion || 0) + 1;
       user.refreshTokenHash = undefined;
       await user.save({ session });
+      await RefreshSession.deleteMany({ userId: user._id }, { session });
       resetSucceeded = true;
     });
   } catch (error) {

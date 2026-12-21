@@ -1,7 +1,9 @@
 const bcrypt = require("bcryptjs");
+const { randomUUID } = require("crypto");
 const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const RefreshSession = require("../models/RefreshSession");
 
 const publicUser = (user) => {
   const activeRole = user.activeRole || (user.role === "seller" ? "owner" : user.role === "buyer" ? "tenant" : user.role);
@@ -35,31 +37,41 @@ const sessionCookieOptions = {
   sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
   secure: process.env.NODE_ENV === "production",
 };
+const refreshSessionLifetimeMs = 90 * 24 * 60 * 60 * 1000;
 
 const clearAuthCookies = (res) => {
   res.clearCookie("letsrento_session", sessionCookieOptions);
   res.clearCookie("letsrento_refresh", sessionCookieOptions);
 };
 
-const issueSession = async (user, res) => {
+const issueSession = async (user, res, existingSessionId) => {
   if (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET) {
     throw new Error("Token secrets are not configured.");
   }
   const sessionVersion = Number(user.sessionVersion || 0);
+  const sessionId = existingSessionId || randomUUID();
+  const refreshExpiresAt = new Date(Date.now() + refreshSessionLifetimeMs);
   const accessToken = jwt.sign(
     { userId: user._id.toString(), role: user.activeRole || user.role, sessionVersion },
     process.env.JWT_SECRET,
     { expiresIn: "15m" }
   );
   const refreshToken = jwt.sign(
-    { userId: user._id.toString(), type: "refresh", sessionVersion },
+    { userId: user._id.toString(), type: "refresh", sessionVersion, jti: sessionId },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn: "90d" }
   );
-  user.refreshTokenHash = await bcrypt.hash(refreshToken, 12);
-  await user.save();
+  await RefreshSession.findOneAndUpdate(
+    { userId: user._id, sessionId },
+    { $set: { tokenHash: await bcrypt.hash(refreshToken, 12), expiresAt: refreshExpiresAt } },
+    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+  );
+  if (user.refreshTokenHash) {
+    await User.updateOne({ _id: user._id }, { $unset: { refreshTokenHash: 1 } });
+    user.refreshTokenHash = undefined;
+  }
   res.cookie("letsrento_session", accessToken, { ...sessionCookieOptions, maxAge: 15 * 60 * 1000 });
-  res.cookie("letsrento_refresh", refreshToken, { ...sessionCookieOptions, maxAge: 90 * 24 * 60 * 60 * 1000 });
+  res.cookie("letsrento_refresh", refreshToken, { ...sessionCookieOptions, maxAge: refreshSessionLifetimeMs });
   return { accessToken, refreshToken };
 };
 
@@ -114,7 +126,29 @@ const login = async (req, res) => {
   }
 };
 
-const logout = (_req, res) => {
+const logout = async (req, res) => {
+  const refreshToken = req.cookies?.letsrento_refresh;
+  if (refreshToken && process.env.JWT_REFRESH_SECRET) {
+    try {
+      const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+      if (payload.type === "refresh") {
+        const user = await User.findById(payload.userId);
+        if (user) {
+          if (payload.jti) {
+            await RefreshSession.deleteOne({ userId: user._id, sessionId: payload.jti });
+          } else if (user.refreshTokenHash && await bcrypt.compare(refreshToken, user.refreshTokenHash)) {
+            await User.updateOne({ _id: user._id }, { $unset: { refreshTokenHash: 1 } });
+          }
+        }
+      }
+    } catch (error) {
+      if (!["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(error.name)) {
+        console.error("Session logout failed:", error?.name || "Error");
+        clearAuthCookies(res);
+        return res.status(500).json({ success: false, message: "Could not revoke this session." });
+      }
+    }
+  }
   clearAuthCookies(res);
   return res.json({ success: true, message: "Logged out successfully." });
 };
@@ -242,13 +276,22 @@ const refreshSession = async (req, res) => {
     const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
     if (payload.type !== "refresh") return res.status(401).json({ success: false, message: "Refresh session is invalid." });
     const user = await User.findById(payload.userId);
-    if (!user?.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) {
-      return res.status(401).json({ success: false, message: "Refresh session is invalid." });
-    }
-    if (Number(payload.sessionVersion || 0) !== Number(user.sessionVersion || 0)) {
+    if (!user || Number(payload.sessionVersion || 0) !== Number(user.sessionVersion || 0)) {
       return res.status(401).json({ success: false, message: "This session was revoked. Please log in again." });
     }
-    const tokens = await issueSession(user, res);
+    if (payload.jti) {
+      const session = await RefreshSession.findOne({
+        userId: user._id,
+        sessionId: payload.jti,
+        expiresAt: { $gt: new Date() },
+      });
+      if (!session || !(await bcrypt.compare(refreshToken, session.tokenHash))) {
+        return res.status(401).json({ success: false, message: "Refresh session is invalid." });
+      }
+    } else if (!user.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) {
+      return res.status(401).json({ success: false, message: "Refresh session is invalid." });
+    }
+    const tokens = await issueSession(user, res, payload.jti);
     return res.json({ success: true, token: tokens.accessToken, user: publicUser(user) });
   } catch (error) {
     if (["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(error.name)) {

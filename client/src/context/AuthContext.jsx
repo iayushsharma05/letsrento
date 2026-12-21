@@ -17,8 +17,25 @@ export const AuthProvider = ({ children }) => {
     const handleSessionExpired = () => {
       if (active) setUser(null);
     };
+    const handleStorage = (event) => {
+      if (!active) return;
+      if (event.key === SESSION_KEY && event.newValue === null) {
+        setUser(null);
+      } else if (event.key === USER_KEY) {
+        if (!event.newValue) {
+          setUser(null);
+          return;
+        }
+        try {
+          setUser(JSON.parse(event.newValue));
+        } catch {
+          setUser(null);
+        }
+      }
+    };
     window.addEventListener("letsrento:session-refreshed", handleSessionRefreshed);
     window.addEventListener("letsrento:session-expired", handleSessionExpired);
+    window.addEventListener("storage", handleStorage);
 
     const restoreSession = async () => {
       const token = localStorage.getItem(SESSION_KEY);
@@ -37,7 +54,8 @@ export const AuthProvider = ({ children }) => {
         }
       } catch (error) {
         if (!active) return;
-        if ([401, 403, 404].includes(error.response?.status)) {
+        if ([401, 403].includes(error.response?.status) &&
+            localStorage.getItem(SESSION_KEY) === token) {
           localStorage.removeItem(SESSION_KEY);
           localStorage.removeItem(USER_KEY);
           setUser(null);
@@ -58,6 +76,7 @@ export const AuthProvider = ({ children }) => {
       active = false;
       window.removeEventListener("letsrento:session-refreshed", handleSessionRefreshed);
       window.removeEventListener("letsrento:session-expired", handleSessionExpired);
+      window.removeEventListener("storage", handleStorage);
     };
   }, []);
 

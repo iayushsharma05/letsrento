@@ -1,4 +1,4 @@
-import api from "./api";
+import api, { refreshSessionAcrossTabs } from "./api";
 
 export const signupUser = async (userData) => (await api.post("/auth/send-email-otp", userData)).data;
 export const sendEmailOtp = async (userData) => (await api.post("/auth/send-email-otp", userData)).data;
@@ -15,7 +15,7 @@ export const verifyPasswordResetOtp = async (challengeToken, otp) =>
 export const resetPassword = async (data) => (await api.post("/auth/reset-password", data)).data;
 export const logoutUser = async () => (await api.post("/auth/logout")).data;
 export const getCurrentUser = async () => (await api.get("/auth/me")).data;
-export const refreshSession = async () => (await api.post("/auth/refresh")).data;
+export const refreshSession = async () => refreshSessionAcrossTabs(null);
 export const switchAccount = async (role) => (await api.post("/auth/switch-account", { role })).data;
 export const updateProfile = async (profile) => (await api.patch("/auth/profile", profile)).data;
 export const updateProfilePicture = async (file) => {
