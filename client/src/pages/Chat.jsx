@@ -1,11 +1,12 @@
 import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, readConversation, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
+import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 import { useLiveRefresh } from "../services/live";
-import { Avatar, nameOf, rent, chatPath, moveDate } from "./Threads";
+import { Avatar, MessageReceipt, nameOf, rent, chatPath, moveDate } from "./Threads";
+import { useSeenMessages } from "./useSeenMessages";
 
 function Chat() {
   const { state } = useLocation();
@@ -19,9 +20,19 @@ function Chat() {
 
 const mergeMessages = (current, incoming) => {
   const messages = new Map(current.map((message) => [message._id, message]));
-  incoming.forEach((message) => messages.set(message._id, message));
+  incoming.forEach((message) => {
+    const previous = messages.get(message._id);
+    // A slow send response or poll must not undo a newer receipt.
+    if (previous?.seenAt || (previous?.deliveredAt && !message.seenAt)) return;
+    messages.set(message._id, message);
+  });
   return [...messages.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a._id.localeCompare(b._id));
 };
+
+const latestChange = (messages, since = "") => messages.reduce((latest, message) => {
+  const changed = message.updatedAt || message.createdAt;
+  return changed > latest ? changed : latest;
+}, since);
 
 function dayLabel(date) {
   const today = new Date();
@@ -134,7 +145,7 @@ function Conversation({ user, propertyId, participant }) {
     getMessages(propertyId, participant).then(async (result) => {
       if (!active) return;
       const owner = result.property.owner === user.id;
-      cursor.current = result.messages.at(-1)?.createdAt;
+      cursor.current = latestChange(result.messages);
       setData(result);
       if (owner) {
         const { conversations: all } = await getConversations();
@@ -164,29 +175,20 @@ function Conversation({ user, propertyId, participant }) {
   useEffect(() => { refreshDeal(); }, [refreshDeal]);
 
   const otherId = isOwner ? participant : data?.property.owner;
-  const markRead = useCallback(() => {
-    if (!otherId || document.hidden) return;
-    readConversation(propertyId, otherId).then(({ updated }) => {
-      if (updated) window.dispatchEvent(new Event("letsrento:notifications-updated"));
-    }).catch(() => {});
-  }, [propertyId, otherId]);
-
   const latest = data?.messages.at(-1);
+  const messageCount = data?.messages.length || 0;
   const lastId = latest?._id;
   const sentByMe = latest?.sender === user.id;
-  useEffect(() => {
-    if (lastId) markRead();
-  }, [lastId, markRead]);
+  // A simultaneous incoming message can sort just before our own last reply.
+  useSeenMessages(scrollPane, propertyId, otherId, messageCount, expanded);
 
   const refresh = useCallback(async (type) => {
     if (!otherId || type === "read") return;
-    if (!["sent", "message_received"].includes(type)) refreshDeal();
-    if (type === "resume") markRead();
-    if (!["ready", "resume", "poll", "sent", "message_received"].includes(type)) return;
+    if (!["sent", "message_received", "receipt"].includes(type)) refreshDeal();
+    if (!["ready", "resume", "poll", "sent", "message_received", "receipt"].includes(type)) return;
     try {
       const result = await getMessages(propertyId, otherId, cursor.current);
-      const newest = result.messages.at(-1)?.createdAt;
-      if (newest && (!cursor.current || newest > cursor.current)) cursor.current = newest;
+      cursor.current = latestChange(result.messages, cursor.current);
       if (result.messages.length) setData((previous) => ({
         ...previous, messages: mergeMessages(previous.messages, result.messages),
       }));
@@ -194,7 +196,7 @@ function Conversation({ user, propertyId, participant }) {
     } catch {
       setChatError("Connection interrupted. Retrying…");
     }
-  }, [propertyId, otherId, refreshDeal, markRead]);
+  }, [propertyId, otherId, refreshDeal]);
   useLiveRefresh(refresh, 3000);
 
   const jumpToLatest = () => {
@@ -207,7 +209,7 @@ function Conversation({ user, propertyId, participant }) {
     if (!lastId) return;
     if (atBottom.current || sentByMe) jumpToLatest();
     else setNewBelow(true);
-  }, [lastId, sentByMe]);
+  }, [lastId, sentByMe, messageCount]);
 
   const handleSendMessage = async (event) => {
     event.preventDefault();
@@ -353,9 +355,9 @@ function Conversation({ user, propertyId, participant }) {
               const newDay = !prev || date.toDateString() !== new Date(prev.createdAt).toDateString();
               return <div key={message._id} className={"lr-message" + (mine ? " mine" : "")}>
                 {newDay && <div className="lr-day">{dayLabel(date)}</div>}
-                <div className="lr-bubble">
+                <div className="lr-bubble" data-unseen-id={!mine && !message.seenAt ? message._id : undefined}>
                   <span>{message.text}</span>
-                  <time dateTime={message.createdAt}>{date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{mine && <i className="bi bi-check2" aria-label="Sent" />}</time>
+                  <time dateTime={message.createdAt}>{date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{mine && <MessageReceipt message={message} />}</time>
                 </div>
               </div>;
             })}

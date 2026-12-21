@@ -20,13 +20,27 @@ export function Avatar({ person }) {
     : <span aria-hidden="true" className={"lr-avatar tone-" + (name.charCodeAt(0) % 4)}>{name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</span>;
 }
 
+export function MessageReceipt({ message }) {
+  const status = message.seenAt ? "Seen" : message.deliveredAt ? "Delivered" : "Sent";
+  const timestamp = message.seenAt || message.deliveredAt || message.createdAt || message.updatedAt;
+  const double = status !== "Sent";
+  return (
+    <svg className={`lr-receipt${message.seenAt ? " is-seen" : ""}`} role="img" aria-label={status}
+      viewBox="0 0 23 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <title>{timestamp ? `${status} · ${new Date(timestamp).toLocaleString()}` : status}</title>
+      <path d="M1.5 8.5l4 4 9.5-10" transform={double ? undefined : "translate(4 0)"} />
+      {double && <path d="M10 10.5l2 2 9.5-10" />}
+    </svg>
+  );
+}
+
 export function ThreadRow({ item }) {
   return <Link className={"lr-row thread-row" + (item.unread ? " has-unread" : "")} to={chatPath(item.propertyId, item.participant._id)}>
     <Avatar person={item.participant} />
     <span className="lr-copy">
       <strong>{nameOf(item.participant)}</strong>
       <span className="thread-property"><i className="bi bi-house-door" /> {item.propertyTitle}</span>
-      <span>{item.sentByMe && "You · "}{item.lastMessage}</span>
+      <span>{item.sentByMe && <MessageReceipt message={item} />}{item.lastMessage}</span>
     </span>
     <span className="thread-tail">
       <time dateTime={item.updatedAt}>{timeLabel(item.updatedAt)}</time>

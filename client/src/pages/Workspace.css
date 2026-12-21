@@ -144,7 +144,11 @@
 }
 .lr-bubble > span { overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }
 .lr-bubble time { margin-left: auto; color: var(--muted); font-size: .68rem; white-space: nowrap; line-height: 1.45; }
-.lr-bubble time i { margin-left: 4px; font-size: .82rem; }
+.lr-receipt { width: 1.18rem; height: .88rem; vertical-align: -.16rem; color: var(--muted); }
+.lr-receipt.is-seen { color: #0072ce; }
+.thread-row .lr-receipt { margin-right: .32rem; }
+.lr-bubble .lr-receipt { margin-left: .3rem; color: #c2d0dc; }
+.lr-bubble .lr-receipt.is-seen, .dark-mode .lr-receipt.is-seen { color: #55c6ff; }
 .mine .lr-bubble { margin-left: auto; border-radius: 17px 17px 4px; background: var(--brand-navy); color: white; border-color: transparent; }
 .mine .lr-bubble time { color: #b0e6e0; }
 .mine + .lr-message:not(.mine) .lr-bubble, .lr-message:not(.mine) + .mine .lr-bubble { margin-top: 15px; }

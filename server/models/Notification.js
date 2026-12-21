@@ -4,6 +4,7 @@ const notificationSchema = new mongoose.Schema({
   recipient: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
   actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   property: { type: mongoose.Schema.Types.ObjectId, ref: "Property", required: true },
+  messageId: { type: mongoose.Schema.Types.ObjectId, ref: "Message" },
   type: {
     type: String,
     enum: [

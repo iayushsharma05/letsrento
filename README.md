@@ -47,6 +47,8 @@ The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `h
 
 The Express backend publishes authenticated updates on `/api/notifications/events`. Allow streaming through the frontend proxy. Open chats and the inbox also refresh periodically if the stream is unavailable. Instant updates use the current server process. For multiple API instances, use a shared event broker.
 
+One check means the server saved a message. Two gray checks mean a signed-in device acknowledged the message through app sync or Web Push. Two blue checks mean the message was visible in the recipient's active chat. Clearing notifications does not send a seen receipt. If a closed app cannot authenticate the background receipt, delivery is confirmed the next time the recipient syncs.
+
 With `NODE_ENV=development`, the local server creates a Web Push key pair in the ignored file `server/.env.push.local` when both VAPID settings are empty. Keep this file across restarts. If you supply your own keys in `server/.env`, set both together.
 
 On Render, set a matching `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in the backend environment. Keep the pair stable across deploys. If the installation has no keys, generate them once from the server directory with `npx web-push generate-vapid-keys`. Keep the private key out of version control and the frontend. The client obtains only the public key from the authenticated API. Set `VAPID_SUBJECT` to a monitored mailto address.

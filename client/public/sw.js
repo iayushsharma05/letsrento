@@ -9,6 +9,14 @@ self.addEventListener("push", (event) => {
     payload = { body: event.data?.text() };
   }
   event.waitUntil(Promise.all([
+    // A push arriving on the device confirms delivery, even with all tabs closed.
+    // If the session has expired the signed-in app will acknowledge it on reconnect.
+    payload.type === "message_received" && payload.messageId && fetch("/api/messages/delivered", {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messageIds: [payload.messageId] }),
+    }).catch(() => {}),
     self.registration.showNotification(payload.title || "LetsRento", {
       body: payload.body || "You have a new update.",
       icon: "/icon-192.png?v=3",

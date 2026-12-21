@@ -16,7 +16,7 @@ const Message = require("../models/Message");
 const Notification = require("../models/Notification");
 const PushSubscription = require("../models/PushSubscription");
 const { listProperties, getProperty } = require("../controllers/property.controller");
-const { sendMessage, conversations, readConversation } = require("../controllers/message.controller");
+const { sendMessage, conversations, readConversation, acknowledgeDelivery } = require("../controllers/message.controller");
 const { listMyOrders } = require("../controllers/deal.controller");
 const Deal = require("../models/Deal");
 const { streamUpdates, publishUpdate } = require("../services/live.service");
@@ -106,6 +106,61 @@ test("inbox maps unread counts to the right conversation and tolerates removed l
   });
 });
 
+test("only pending deliveries to the authenticated recipient can update the sender's ticks", async (t) => {
+  const req = request();
+  const sender = response();
+  streamUpdates({ auth: { ...req.auth, userId: String(other) } }, sender);
+  t.after(() => sender.emit("close"));
+  const ids = [String(new mongoose.Types.ObjectId())];
+  req.body.messageIds = ids;
+  const filter = { recipient: String(me), _id: { $in: ids }, deliveredAt: { $exists: false } };
+  const lookup = t.mock.method(Message, "distinct", async () => [other]);
+  const write = t.mock.method(Message, "updateMany", async () => ({ modifiedCount: 1 }));
+  await acknowledgeDelivery(req, response());
+  assert.deepEqual(lookup.mock.calls[0].arguments, ["sender", filter]);
+  const [query, change] = write.mock.calls[0].arguments;
+  assert.deepEqual(query, filter);
+  assert.ok(change.$set.deliveredAt instanceof Date);
+  assert.equal(change.$set.seenAt, undefined);
+  assert.equal(sender.lines.at(-1), "data: receipt\n\n");
+  lookup.mock.mockImplementation(async () => []);
+  const duplicate = response();
+  await acknowledgeDelivery(req, duplicate);
+  assert.equal(duplicate.body.updated, 0);
+  assert.equal(write.mock.callCount(), 1);
+});
+
+test("seen receipts apply only to the displayed messages in the matching thread", async (t) => {
+  const req = request();
+  const ids = [String(new mongoose.Types.ObjectId()), String(new mongoose.Types.ObjectId())];
+  req.body.messageIds = ids;
+  const write = t.mock.method(Message, "updateMany", async () => ({ modifiedCount: 2 }));
+  const read = t.mock.method(Notification, "updateMany", async () => ({ modifiedCount: 2 }));
+  await readConversation(req, response());
+  const [query, pipeline, options] = write.mock.calls[0].arguments;
+  assert.deepEqual(query, {
+    _id: { $in: ids }, sender: String(other), recipient: String(me), property: String(home), seenAt: { $exists: false },
+  });
+  assert.equal(options.updatePipeline, true);
+  assert.ok(pipeline[0].$set.seenAt instanceof Date);
+  assert.deepEqual(pipeline[0].$set.deliveredAt.$ifNull, ["$deliveredAt", pipeline[0].$set.seenAt]);
+  assert.deepEqual(read.mock.calls[0].arguments[0].$or[0], { messageId: { $in: ids } });
+});
+
+test("invalid receipt batches are rejected before any updates", async (t) => {
+  const write = t.mock.method(Message, "updateMany", async () => ({}));
+  for (const ids of [[], [null], ["invalid"], Array(101).fill(String(home))]) {
+    const req = request();
+    req.body.messageIds = ids;
+    for (const handler of [acknowledgeDelivery, readConversation]) {
+      const res = response();
+      await handler(req, res);
+      assert.equal(res.code, 400);
+    }
+  }
+  assert.equal(write.mock.callCount(), 0);
+});
+
 test("message delivery wakes the recipient and sender independently of pending push delivery", { timeout: 3000 }, async (t) => {
   const sender = response();
   const recipient = response();
@@ -114,8 +169,9 @@ test("message delivery wakes the recipient and sender independently of pending p
   streamUpdates({ auth: { ...req.auth, userId: String(other) } }, recipient);
   t.after(() => { sender.emit("close"); recipient.emit("close"); });
   t.mock.method(Property, "findById", () => query({ _id: home, owner: other }));
-  t.mock.method(Message, "create", async (message) => message);
-  t.mock.method(Notification, "create", async () => ({}));
+  const messageId = new mongoose.Types.ObjectId();
+  t.mock.method(Message, "create", async (message) => ({ ...message, _id: messageId }));
+  const saved = t.mock.method(Notification, "create", async () => ({}));
   t.mock.method(PushSubscription, "find", () => query([{ endpoint: "https://push.example.test/", keys: {} }]));
   let finish;
   const pending = new Promise((resolve) => { finish = resolve; });
@@ -127,6 +183,8 @@ test("message delivery wakes the recipient and sender independently of pending p
   assert.equal(recipient.lines.at(-1), "data: message_received\n\n");
   assert.equal(sender.lines.at(-1), "data: sent\n\n");
   const [, payload, options] = push.mock.calls[0].arguments;
+  assert.equal(saved.mock.calls[0].arguments[0].messageId, messageId);
+  assert.equal(JSON.parse(payload).messageId, String(messageId));
   assert.equal(JSON.parse(payload).url, "/messages/chat?propertyId=" + home + "&participant=" + me);
   assert.equal(options.urgency, "high");
   finish();

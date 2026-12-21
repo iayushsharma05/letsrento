@@ -13,7 +13,7 @@ if (pushConfigured) {
   );
 }
 
-const sendPushNotification = async ({ recipient, actor, property, type, title, body }) => {
+const sendPushNotification = async ({ recipient, actor, property, type, title, body, messageId }) => {
   if (!pushConfigured) return;
   const subscriptions = await PushSubscription.find({ user: recipient }).lean();
   let url;
@@ -30,7 +30,7 @@ const sendPushNotification = async ({ recipient, actor, property, type, title, b
       await webPush.sendNotification({
         endpoint: subscription.endpoint,
         keys: subscription.keys,
-      }, JSON.stringify({ title, body, url, type }), { urgency: "high", TTL: 3600, timeout: 10000 });
+      }, JSON.stringify({ title, body, url, type, messageId }), { urgency: "high", TTL: 3600, timeout: 10000 });
     } catch (error) {
       if (error.statusCode === 404 || error.statusCode === 410) {
         await PushSubscription.deleteOne({ _id: subscription._id });

@@ -7,7 +7,7 @@ let connected = false;
 const eventName = "letsrento:live";
 const notify = (type) => {
   window.dispatchEvent(new CustomEvent(eventName, { detail: type }));
-  if (type !== "sent") window.dispatchEvent(new Event("letsrento:notifications-updated"));
+  if (type !== "sent" && type !== "receipt") window.dispatchEvent(new Event("letsrento:notifications-updated"));
 };
 
 // One authenticated stream for all screens. No session tokens in URLs.

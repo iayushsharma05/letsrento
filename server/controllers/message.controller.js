@@ -22,9 +22,10 @@ const conversation = async (req, res) => {
       $or: [{ sender: other, recipient: userId }, { sender: userId, recipient: other }],
     };
     const after = Date.parse(req.query.after);
-    if (Number.isFinite(after)) filter.createdAt = { $gte: new Date(after) };
+    // A receipt can change a message sent before the last one in the thread.
+    if (Number.isFinite(after)) filter.updatedAt = { $gte: new Date(after) };
     const messages = other
-      ? await Message.find(filter).select("text sender createdAt").sort({ createdAt: 1, _id: 1 }).lean()
+      ? await Message.find(filter).select("text sender createdAt updatedAt deliveredAt seenAt").sort({ createdAt: 1, _id: 1 }).lean()
       : [];
     const canIdentify = other && !Number.isFinite(after) && (!isOwner || messages.length ||
       await Deal.exists({ property: property._id, renter: other }));
@@ -52,6 +53,7 @@ const conversations = async (req, res) => {
         { $group: {
           _id: { property: "$property", other: { $cond: [{ $eq: ["$sender", userId] }, "$recipient", "$sender"] } },
           lastMessage: { $first: "$text" }, updatedAt: { $first: "$createdAt" }, sender: { $first: "$sender" },
+          deliveredAt: { $first: "$deliveredAt" }, seenAt: { $first: "$seenAt" },
         } },
         { $sort: { updatedAt: -1 } },
       ]),
@@ -76,6 +78,7 @@ const conversations = async (req, res) => {
       threads.push({
         propertyId: property._id, propertyTitle: property.title, participant,
         isOwner: property.owner.equals(userId), sentByMe: row.sender.equals(userId),
+        deliveredAt: row.deliveredAt, seenAt: row.seenAt,
         lastMessage: row.lastMessage, updatedAt: row.updatedAt, unread: counts.get(key(row._id)) || 0,
       });
     }
@@ -85,15 +88,51 @@ const conversations = async (req, res) => {
   }
 };
 
+const validReceiptIds = (ids) => Array.isArray(ids) && ids.length > 0 && ids.length <= 100 &&
+  ids.every((id) => typeof id === "string" && mongoose.isObjectIdOrHexString(id));
+
+const acknowledgeDelivery = async (req, res) => {
+  const ids = req.body?.messageIds;
+  if (!validReceiptIds(ids)) return res.status(400).json({ message: "Invalid delivery receipt." });
+  try {
+    const filter = {
+      _id: { $in: ids }, recipient: req.auth.userId, deliveredAt: { $exists: false },
+    };
+    const senders = await Message.distinct("sender", filter);
+    if (!senders.length) return res.json({ updated: 0 });
+    const result = await Message.updateMany(filter, { $set: { deliveredAt: new Date() } });
+    if (result.modifiedCount) senders.forEach((sender) => publishUpdate(sender, "receipt"));
+    return res.json({ updated: result.modifiedCount });
+  } catch {
+    return res.status(500).json({ message: "Could not record message delivery." });
+  }
+};
+
 const readConversation = async (req, res) => {
   if (![req.body?.participant, req.params.propertyId].every((id) => mongoose.isObjectIdOrHexString(id))) {
     return res.status(400).json({ message: "Invalid conversation." });
   }
   try {
-    const result = await Notification.updateMany({
-      recipient: req.auth.userId, actor: req.body.participant, property: req.params.propertyId,
+    const { participant, messageIds } = req.body;
+    const recipient = req.auth.userId;
+    const property = req.params.propertyId;
+    const now = new Date();
+    const notifications = {
+      recipient, actor: participant, property,
       type: "message_received", readAt: { $exists: false },
-    }, { $set: { readAt: new Date() } });
+    };
+    // Older clients clear notifications without evidence that any specific bubble was visible.
+    if (messageIds !== undefined) {
+      if (!validReceiptIds(messageIds)) return res.status(400).json({ message: "Invalid seen receipt." });
+      const result = await Message.updateMany({
+        _id: { $in: messageIds }, sender: participant, recipient, property, seenAt: { $exists: false },
+      }, [{
+        $set: { seenAt: now, deliveredAt: { $ifNull: ["$deliveredAt", now] } },
+      }], { updatePipeline: true });
+      if (result.modifiedCount) publishUpdate(participant, "receipt");
+      notifications.$or = [{ messageId: { $in: messageIds } }, { messageId: { $exists: false } }];
+    }
+    const result = await Notification.updateMany(notifications, { $set: { readAt: now } });
     if (result.modifiedCount) publishUpdate(req.auth.userId, "read");
     return res.json({ updated: result.modifiedCount });
   } catch {
@@ -127,6 +166,7 @@ const sendMessage = async (req, res) => {
       recipient,
       actor: sender,
       property: property._id,
+      messageId: message._id,
       type: "message_received",
       text: "You received a new message.",
     });
@@ -137,4 +177,4 @@ const sendMessage = async (req, res) => {
     });
   } catch (error) { res.status(500).json({ success: false, message: "Could not send message." }); }
 };
-module.exports = { conversation, conversations, sendMessage, readConversation };
+module.exports = { conversation, conversations, sendMessage, readConversation, acknowledgeDelivery };

@@ -1,4 +1,5 @@
 const Notification = require("../models/Notification");
+const Message = require("../models/Message");
 const PushSubscription = require("../models/PushSubscription");
 const { pushConfigured } = require("../services/push.service");
 
@@ -21,8 +22,12 @@ const listNotifications = async (req, res) => {
 
 const unreadCount = async (req, res) => {
   try {
-    const count = await Notification.countDocuments({ recipient: req.auth.userId, readAt: { $exists: false } });
-    return res.json({ success: true, unreadCount: count });
+    const recipient = req.auth.userId;
+    const [count, pending] = await Promise.all([
+      Notification.countDocuments({ recipient, readAt: { $exists: false } }),
+      Message.find({ recipient, deliveredAt: { $exists: false } }).select("_id").sort({ _id: -1 }).limit(100).lean(),
+    ]);
+    return res.json({ success: true, unreadCount: count, pendingDeliveryIds: pending.map((message) => message._id) });
   } catch {
     return res.status(500).json({ success: false, message: "Could not load notification count." });
   }
