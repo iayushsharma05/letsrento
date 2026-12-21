@@ -2,16 +2,29 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=3" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#ff5a1f" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#009688" />
+    <script>
+      // Restore the saved theme before the first paint, including sign-in and loading.
+      if (localStorage.getItem("letsrento-theme") === "dark") {
+        document.documentElement.classList.add("dark-mode");
+        document.documentElement.dataset.bsTheme = "dark";
+        document.querySelector('meta[name="theme-color"]').content = "#102941";
+      }
+    </script>
     <title>LetsRento | Property Rentals</title>
     <style>
-      .startup-loader{position:fixed;z-index:2000;inset:0;display:grid;place-items:center;background:#f7faff;color:#17243b;font:600 1.15rem system-ui,sans-serif}
+      .startup-loader{position:fixed;z-index:2000;inset:0;display:grid;place-items:center;background:#f4f9f9;color:#102941;font:600 1.15rem system-ui,sans-serif}
       .startup-loader__content{display:grid;justify-items:center;gap:.75rem}
-      .startup-loader__mark{display:grid;width:3.25rem;height:3.25rem;place-items:center;border-radius:1rem;background:#ff5a1f;color:#fff;font-size:1rem;font-weight:800}
-      .startup-loader__spinner{width:1.5rem;height:1.5rem;border:3px solid #dce5f2;border-top-color:#ff5a1f;border-radius:50%;animation:startup-spin .7s linear infinite}
+      .startup-loader__mark{display:block;width:min(14rem,70vw);height:auto}
+      .startup-loader__spinner{width:1.5rem;height:1.5rem;border:3px solid #d8e6e8;border-top-color:#009688;border-radius:50%;animation:startup-spin .7s linear infinite}
+      .dark-mode .startup-loader{background:#081b29}
+      .dark-mode .startup-loader__mark{background:white;border-radius:.6rem;padding:.2rem .5rem;box-sizing:border-box}
+      .dark-mode .startup-loader__spinner{border-color:#284858;border-top-color:#6fe5d5}
       @keyframes startup-spin{to{transform:rotate(360deg)}}
       @media(prefers-reduced-motion:reduce){.startup-loader__spinner{animation-duration:3s}}
     </style>
@@ -20,8 +33,10 @@
     <div id="root">
       <div class="startup-loader" role="status" aria-live="polite">
         <div class="startup-loader__content">
-          <span class="startup-loader__mark" aria-hidden="true">LR</span>
-          <span>LetsRento</span>
+          <picture>
+            <source type="image/svg+xml" srcset="/LetsRento.svg" />
+            <img class="startup-loader__mark" src="/LetsRento.png" alt="LetsRento" width="530" height="129" />
+          </picture>
           <span class="startup-loader__spinner" aria-hidden="true"></span>
           <span hidden>Loading LetsRento…</span>
         </div>

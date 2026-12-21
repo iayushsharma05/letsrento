@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { bookPropertyOffline, createProperty, getMyProperties, repostProperty } from "../services/propertyApi";
 import { reverseGeocode, searchLocations } from "../services/location";
 import { useAuth } from "../context/AuthContext";
+import PropertyPhotos from "../components/PropertyPhotos";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
@@ -36,36 +37,6 @@ const emptyForm = {
   description: "",
 };
 
-const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
-
-const compressImage = async (file) => {
-  const bitmap = await createImageBitmap(file);
-  try {
-    for (let maxDimension = 2560; maxDimension >= 640; maxDimension = Math.floor(maxDimension * 0.8)) {
-      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Image compression is not supported by this browser.");
-      context.fillStyle = "#fff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-      for (let quality = 0.85; quality >= 0.45; quality -= 0.1) {
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-        if (blob && blob.size < MAX_IMAGE_SIZE_BYTES) {
-          const name = file.name.replace(/\.[^.]+$/, "") || "property-image";
-          return new File([blob], `${name}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
-        }
-      }
-    }
-  } finally {
-    bitmap.close();
-  }
-  throw new Error(`${file.name} could not be compressed below 5 MB. Please choose a smaller image.`);
-};
-
 export const OwnerProperties = ({ mode = "listings" }) => {
   const { user } = useAuth();
   const [properties, setProperties] = useState([]);
@@ -82,7 +53,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [compressingImages, setCompressingImages] = useState(false);
   const [repostingId, setRepostingId] = useState("");
   const [bookingOfflineId, setBookingOfflineId] = useState("");
-  const [previewImage, setPreviewImage] = useState("");
+  const [previews, setPreviews] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [createdPropertyId, setCreatedPropertyId] = useState("");
@@ -103,13 +74,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   }, [load, mode]);
 
   useEffect(() => {
-    if (!files[0]) {
-      setPreviewImage("");
-      return undefined;
-    }
-    const imageUrl = URL.createObjectURL(files[0]);
-    setPreviewImage(imageUrl);
-    return () => URL.revokeObjectURL(imageUrl);
+    const urls = files.map((file) => URL.createObjectURL(file));
+    setPreviews(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, [files]);
 
   const hasLocation = location.latitude !== "" && location.longitude !== "";
@@ -119,30 +86,6 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
   const update = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
-  };
-
-  const handleImageSelection = async (event) => {
-    const selectedFiles = [...event.target.files].slice(0, 5);
-    event.target.value = "";
-    const oversizedFiles = selectedFiles.filter((file) => file.size >= MAX_IMAGE_SIZE_BYTES);
-    if (!oversizedFiles.length) {
-      setFiles(selectedFiles);
-      return;
-    }
-
-    const toastId = toast.loading("An image is over 5 MB. Compressing selected images...");
-    setCompressingImages(true);
-    try {
-      const compressedFiles = await Promise.all(selectedFiles.map((file) => (
-        file.size >= MAX_IMAGE_SIZE_BYTES ? compressImage(file) : file
-      )));
-      setFiles(compressedFiles);
-      toast.success(`${oversizedFiles.length} image(s) compressed to under 5 MB.`, { id: toastId });
-    } catch (error) {
-      toast.error(error.message || "Could not compress the selected image.", { id: toastId });
-    } finally {
-      setCompressingImages(false);
-    }
   };
 
   const applyLocation = (result) => {
@@ -265,13 +208,20 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (publishing || compressingImages) return;
     if (!isOwnerMode) return toast.error("Switch to owner mode from your profile before posting.");
-    if (!files.length) return toast.error("Add at least one property image.");
-    if (!hasLocation) return toast.error("Choose the property location using search, detect location, or the map.");
+    if (!files.length) {
+      event.currentTarget.querySelector("#choose-property-photos")?.focus();
+      return toast.error("Add at least one property photo.");
+    }
+    if (!hasLocation) {
+      event.currentTarget.querySelector(".location-search input")?.focus();
+      return toast.error("Choose the property location using search, detect location, or the map.");
+    }
 
     try {
       setPublishing(true);
-      setCreatedPropertyId("");
+      toast.dismiss("publish-property");
       const payload = new FormData();
       Object.entries(form).forEach(([key, value]) => {
         if (value || !["availableFrom", "securityDeposit"].includes(key)) payload.append(key, value);
@@ -284,8 +234,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       selectedAmenities.forEach((amenity) => payload.append("amenities", amenity));
       files.forEach((file) => payload.append("images", file));
       const { property } = await createProperty(payload);
-      setCreatedPropertyId(property?.propertyId || "");
-      toast.success(property?.propertyId ? `Property listed. ID: ${property.propertyId}` : "Property listed successfully.");
+      setCreatedPropertyId(property.propertyId || property._id);
       setFiles([]);
       setForm(emptyForm);
       setLocation({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
@@ -293,7 +242,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       setSelectedAmenities([]);
       setLocationStatus("Search for the property address or detect its location.");
     } catch (error) {
-      toast.error(error.response?.data?.message || "Could not list property");
+      toast.error(error.response?.data?.message || "Could not publish. Your photos are still selected. Please retry.", { id: "publish-property" });
     } finally {
       setPublishing(false);
     }
@@ -301,7 +250,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
   const postForm = (
     <form className="property-form post-property-form" onSubmit={submit}>
-      <fieldset disabled={publishing || compressingImages}>
+      <fieldset disabled={publishing}>
         <label>
           Property title
           <input required name="title" value={form.title} onChange={update} placeholder="Sunny 2BHK apartment" />
@@ -338,11 +287,13 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           <label>Security deposit<input min="0" type="number" name="securityDeposit" value={form.securityDeposit} onChange={update} /></label>
           <label>Move-in date<input type="date" name="availableFrom" value={form.availableFrom} onChange={update} /></label>
         </div>
-        <label>
-          Property images
-          <input required type="file" accept="image/*" multiple onChange={handleImageSelection} />
-          <small>{files.length ? `${files.length} image(s) selected` : "Upload up to 5 images. Each must be under 5 MB; larger images are automatically compressed."}</small>
-        </label>
+        <PropertyPhotos
+          files={files}
+          previews={previews}
+          onChange={setFiles}
+          preparing={compressingImages}
+          onPreparing={setCompressingImages}
+        />
         <section className="map-location-editor" aria-labelledby="map-location-title">
           <div className="d-flex justify-content-between align-items-start gap-2">
             <div>
@@ -416,7 +367,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           <small>Select all features available at this property.</small>
         </fieldset>
       </fieldset>
-      <button className="signup-btn" disabled={publishing || compressingImages || !isOwnerMode}>
+      <button type="submit" className="signup-btn" disabled={publishing || compressingImages || !isOwnerMode}>
         <BusyLabel busy={publishing} label="Publishing property…">Publish property <i className="bi bi-arrow-right" /></BusyLabel>
       </button>
     </form>
@@ -427,12 +378,11 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       <p className="eyebrow">Preview</p>
       <h2>Your listing details</h2>
       <div className="listing-preview-image">
-        {previewImage ? <img src={previewImage} alt="Selected property preview" /> : <i className="bi bi-house-door" />}
+        {previews[0] ? <img src={previews[0]} alt="Selected property preview" /> : <i className="bi bi-house-door" />}
       </div>
       <span className="property-city">{form.city || "Your city"}</span>
       <h3>{form.title || "Property title"}</h3>
       <p className="listing-preview-config">{form.propertyType} · {form.configuration}</p>
-      {createdPropertyId && <p className="listing-preview-id"><i className="bi bi-check-circle me-1" /> Your Property ID: <strong>{createdPropertyId}</strong></p>}
       <p className="listing-preview-address"><i className="bi bi-geo-alt me-1" />{form.address || "Property address"}</p>
       <div className="property-facts">
         <span>{form.configuration}</span>
@@ -446,6 +396,24 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       <small className="text-secondary">This preview is only visible to you while creating the listing.</small>
     </aside>
   );
+
+  if (mode === "post" && createdPropertyId) {
+    return (
+      <main className="dashboard-page">
+        <div className="container py-5">
+          <section className="listing-published text-center mx-auto" role="status">
+            <i className="bi bi-check-circle-fill" aria-hidden="true" />
+            <h1>Property published</h1>
+            <p>Property ID <strong>{createdPropertyId}</strong></p>
+            <div className="d-flex flex-wrap justify-content-center gap-2">
+              <Link className="btn btn-primary" to="/seller/properties">View my listings</Link>
+              <button type="button" className="btn btn-outline-primary" onClick={() => setCreatedPropertyId("")}>Post another property</button>
+            </div>
+          </section>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="dashboard-page">

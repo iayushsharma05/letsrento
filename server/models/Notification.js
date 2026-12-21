@@ -25,4 +25,5 @@ const notificationSchema = new mongoose.Schema({
 
 notificationSchema.index({ recipient: 1, createdAt: -1 });
 
+notificationSchema.index({ recipient: 1, type: 1, readAt: 1, property: 1, actor: 1 });
 module.exports = mongoose.model("Notification", notificationSchema);

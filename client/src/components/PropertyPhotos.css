@@ -1,0 +1,36 @@
+.property-photos {
+  display: grid;
+  gap: .75rem;
+  padding: 1rem;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+}
+.property-photos h2 { margin: 0; color: var(--ink); font-size: .95rem; font-weight: 800; }
+.photo-count { padding: .2rem .6rem; background: var(--seafoam); color: var(--primary); border-radius: 1rem; font-size: .8rem; font-weight: 800; }
+.property-photo-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.property-photo-actions .btn {
+  display: flex;
+  flex: 1 1 8rem;
+  justify-content: center;
+  align-items: center;
+  gap: .35rem;
+  min-height: 46px;
+  padding: .5rem .35rem;
+  font-size: .85rem;
+}
+.property-photo-actions i { font-size: 1.1rem; }
+.property-photo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; }
+.property-photo { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: .6rem; background: var(--tint); }
+.property-photo img { width: 100%; height: 100%; object-fit: cover; }
+.property-photo span, .property-photo button { position: absolute; color: #fff; background: rgb(8 27 41 / 84%); }
+.property-photo span { bottom: .25rem; left: .25rem; padding: .12rem .4rem; border-radius: .4rem; font-size: .67rem; font-weight: 800; }
+.property-photo button { display: grid; place-items: center; top: .2rem; right: .2rem; width: 2.25rem; height: 2.25rem; border: 0; border-radius: 50%; }
+.property-photo button:hover { background: #b42b41; }
+.post-property-form .form-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 575.98px) {
+  .property-photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .post-property-layout .post-property-form, .post-property-layout .listing-live-preview { min-width: 0; overflow-wrap: anywhere; }
+  .post-property-layout .post-property-form input, .post-property-layout .post-property-form select, .post-property-layout .post-property-form textarea { font-size: 1rem; }
+  .post-property-form .listing-choice-buttons button { min-width: 0; min-height: 44px; flex: 1 1 auto; }
+}

@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <rect x="2" y="2" width="44" height="44" rx="12" fill="#ff5a1f" />
-  <path d="M24 10 8 23h4v14h9V27h6v10h9V23h4L24 10Z" fill="#fff" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="26 104 516 516" width="516" height="516" fill-rule="evenodd">
+  <title>LetsRento</title>
+  <g id="home">
+    <path fill="#009688" d="M86 371C46 371 32 322 64 296L257 135Q285 112 313 135L503 294C537 322 518 371 479 371V506C479 529 461 547 438 547H375V377Q375 361 359 361H226Q210 361 210 377V547H127C104 547 86 529 86 506Z"/>
+    <path fill="#102941" d="M259 425Q259 414 269 409L350 371C358 367 366 372 366 381V543Q366 553 357 558L276 599C267 604 259 599 259 590Z"/>
+  </g>
 </svg>

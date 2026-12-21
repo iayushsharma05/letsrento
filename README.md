@@ -39,9 +39,21 @@ The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `h
 1. Import the repository root in Vercel; its configuration defines install, build, output, and rewrites. Set `VITE_GOOGLE_CLIENT_ID` if Google login is enabled.
 2. Deploy the backend to Render using `render.yaml`. Set `MONGO_URI`, distinct long random `JWT_SECRET` and `JWT_REFRESH_SECRET` values, `GOOGLE_CLIENT_ID`, the four Brevo values above, and the existing Cloudinary, VAPID, and Cashfree settings as needed.
 3. Set `CLIENT_URL` to the exact comma-separated frontend origins, including `https://letsrento.vercel.app` and `http://localhost:5173` for local development.
-4. For donations, use Cashfree sandbox credentials and set `CASHFREE_ENV=sandbox`; restart the backend after changing environment variables.
+4. For donations, use Cashfree sandbox credentials and set `CASHFREE_ENV=sandbox`. Set `DONATION_RETURN_ORIGIN=https://letsrento.vercel.app` on the backend, including when testing on a phone. Use the public HTTPS frontend connected to the same backend as checkout. If unset, the first eligible HTTPS origin in `CLIENT_URL` is used. Restart the backend after changing environment variables.
 5. Configure the Google OAuth client with the frontend origins and verify MongoDB network access from Render.
 6. After deployment, check `https://letsrento-backend.onrender.com/api/health`.
+
+## Live messages and device alerts
+
+The Express backend publishes authenticated updates on `/api/notifications/events`. Allow streaming through the frontend proxy. Open chats and the inbox also refresh periodically if the stream is unavailable. Instant updates use the current server process. For multiple API instances, use a shared event broker.
+
+With `NODE_ENV=development`, the local server creates a Web Push key pair in the ignored file `server/.env.push.local` when both VAPID settings are empty. Keep this file across restarts. If you supply your own keys in `server/.env`, set both together.
+
+On Render, set a matching `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in the backend environment. Keep the pair stable across deploys. If the installation has no keys, generate them once from the server directory with `npx web-push generate-vapid-keys`. Keep the private key out of version control and the frontend. The client obtains only the public key from the authenticated API. Set `VAPID_SUBJECT` to a monitored mailto address.
+
+Use HTTPS and open **Notifications → Enable on this device** in the installed app or Chrome. Grant permission and use **Test device alert** to check local notification settings. To check delivery, send a message from a separate test account while the receiving app is in the background. Tapping the alert should open that chat. Android controls sound for Chrome and the installed app.
+
+Run the offline server tests from the repository root with `node --test server/test/*.test.js`.
 
 ## Production checks
 

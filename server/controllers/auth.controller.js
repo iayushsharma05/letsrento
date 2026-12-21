@@ -4,8 +4,13 @@ const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const RefreshSession = require("../models/RefreshSession");
+const { validateContact, contactFilters } = require("../validations/profile");
 
 const publicUser = (user) => {
+  const phone = user.phone || user.mobile || "";
+  // Older profiles could be saved without a username or phone number.
+  const profileComplete = Boolean(user.profileComplete && user.firstName && user.lastName &&
+    user.city && !validateContact({ username: user.username, phone }).error);
   const activeRole = user.activeRole || (user.role === "seller" ? "owner" : user.role === "buyer" ? "tenant" : user.role);
   const roles = user.roles?.length
     ? user.roles
@@ -20,12 +25,13 @@ const publicUser = (user) => {
     lastName: user.lastName || "",
     username: user.username || "",
     email: user.email || "",
-    phone: user.phone || user.mobile || "",
+    phone,
     profilePicture: user.profilePicture || "",
     createdAt: user.createdAt,
     gender: user.gender || "",
     city: user.city || "",
-    profileComplete: Boolean(user.profileComplete),
+    profileComplete,
+    accountVerified: profileComplete && Boolean(user.email && user.isVerified),
     role: activeRole,
     activeRole,
     roles,
@@ -316,13 +322,37 @@ const updateProfile = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email changes require verification. Contact support to update your account email." });
     }
 
+    const contact = validateContact({
+      username: req.body.username ?? user.username,
+      phone: req.body.phone ?? user.phone ?? user.mobile,
+    });
+    if (contact.error) return res.status(400).json({ success: false, message: contact.error });
+    if (contact.username !== user.username || contact.phone !== user.phone) {
+      const duplicate = await User.findOne({
+        _id: { $ne: user._id },
+        $or: contactFilters(contact),
+      }).select("username");
+      if (duplicate) {
+        const field = duplicate.username === contact.username ? "username" : "phone number";
+        return res.status(409).json({ success: false, message: `This ${field} is already registered.` });
+      }
+    }
+
     user.firstName = firstName;
     user.lastName = lastName;
+    user.username = contact.username;
+    user.phone = contact.phone;
+    user.mobile = contact.phone;
     user.gender = ["Male", "Female", "Non-binary", "Prefer not to say"].includes(gender) ? gender : "";
     user.city = city;
     user.profileComplete = true;
     await user.save();
-    return res.json({ success: true, message: "Profile created successfully.", user: publicUser(user) });
+    const account = publicUser(user);
+    return res.json({
+      success: true,
+      message: account.accountVerified ? "Your account is verified." : "Profile saved. Email confirmation is still required.",
+      user: account,
+    });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ success: false, message: "That profile value is already in use." });
     console.error("Profile update failed:", error?.name || "Error");

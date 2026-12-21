@@ -1,15 +1,14 @@
+import BrandLogo from "../../components/BrandLogo";
 import SignupForm from "../components/signupform";
 import "../auth.css";
 
 const Signup = () => (
   <main className="signup-page">
-    <div className="signup-orb signup-orb--one" />
-    <div className="signup-orb signup-orb--two" />
     <div className="container signup-layout">
       <div className="row align-items-center g-5 min-vh-100 py-5">
         <section className="col-lg-6 d-none d-lg-block" aria-label="LetsRento benefits">
           <div className="left-content">
-            <div className="brand-mark"><i className="bi bi-buildings-fill" /> LetsRento</div>
+            <BrandLogo className="brand-mark" />
             <span className="value-pill"><i className="bi bi-patch-check-fill" /> Zero brokerage platform</span>
             <h1>Rent a place that feels <span>like home.</span></h1>
             <p>Discover verified homes and connect directly with owners. Renting should feel simple, secure, and human.</p>

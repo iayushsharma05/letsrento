@@ -22,7 +22,7 @@ const PropertyDetails = () => {
       .then(({ property: listing }) => { if (active) setProperty(listing); })
       .catch(() => { if (active) setError("This property could not be found."); });
     return () => { active = false; };
-  }, [propertyId]);
+  }, [propertyId, user?.activeRole, user?.id]);
 
   useEffect(() => {
     if (viewerIndex === null) return undefined;
@@ -35,6 +35,10 @@ const PropertyDetails = () => {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [viewerIndex, property?.images?.length]);
 
+  const ownListing = user && property && (property.owner?._id || property.owner) === user.id;
+  if (ownListing && ["tenant", "buyer"].includes(user.activeRole || user.role)) {
+    return <main className="dashboard-page"><div className="container py-5"><h1>Switch to owner mode to manage this listing</h1><Link to="/properties">Browse other properties</Link></div></main>;
+  }
   if (error) return <main className="dashboard-page"><div className="container py-5"><h1>Listing unavailable</h1><p>{error}</p><Link to="/properties">Browse properties</Link></div></main>;
   if (!property) return (
     <main className="dashboard-page">
@@ -176,7 +180,7 @@ const PropertyDetails = () => {
                 <div><span>Deposit</span><strong>{property.securityDeposit > 0 ? `₹${Number(property.securityDeposit).toLocaleString("en-IN")}` : "—"}</strong></div>
                 <div><span>Move-in</span><strong>{property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Immediately"}</strong></div>
               </div>
-              {property.isAvailable ? (
+              {ownListing ? <Link className="property-contact-primary" to="/seller/properties">Manage my listings</Link> : property.isAvailable ? (
                 <Link className="property-contact-primary" to={contactPath} state={user ? { propertyId: property._id } : undefined}>
                   <i className="bi bi-telephone-fill" /> Contact owner
                 </Link>

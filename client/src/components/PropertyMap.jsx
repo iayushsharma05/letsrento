@@ -3,12 +3,11 @@ import L from "leaflet";
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
-const markerIcon = new L.Icon({
-  iconUrl: new URL("leaflet/dist/images/marker-icon.png", import.meta.url).href,
-  iconRetinaUrl: new URL("leaflet/dist/images/marker-icon-2x.png", import.meta.url).href,
-  shadowUrl: new URL("leaflet/dist/images/marker-shadow.png", import.meta.url).href,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
+const markerIcon = L.divIcon({
+  className: "property-map-pin",
+  html: '<i class="bi bi-house-door-fill" aria-hidden="true"></i>',
+  iconSize: [36, 36],
+  iconAnchor: [18, 42],
 });
 
 const defaultCenter = [20.5937, 78.9629];

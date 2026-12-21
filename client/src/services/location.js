@@ -42,9 +42,10 @@ export const reverseGeocode = async (latitude, longitude) => {
 export const getSavedLocation = () => {
   try {
     const saved = JSON.parse(localStorage.getItem(LOCATION_STORAGE_KEY) || "null");
-    if (Number.isFinite(saved?.lat) && Number.isFinite(saved?.lng)) return { lat: saved.lat, lng: saved.lng };
+    if (Number.isFinite(saved?.lat) && Math.abs(saved.lat) <= 90 &&
+        Number.isFinite(saved?.lng) && Math.abs(saved.lng) <= 180) return { lat: saved.lat, lng: saved.lng };
   } catch {
-    localStorage.removeItem(LOCATION_STORAGE_KEY);
+    // A disabled storage API or malformed saved value should not block browsing.
   }
   return null;
 };

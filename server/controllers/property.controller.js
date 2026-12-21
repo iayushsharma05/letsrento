@@ -38,13 +38,19 @@ const notifyInterestedRenters = async (property, owner, type, text, additionalRe
   return results.every(Boolean);
 };
 
+const tenantId = (req) => ["tenant", "buyer"].includes(req.auth?.activeRole) ? req.auth.userId : null;
+
 const listProperties = async (req, res) => {
   try {
     const { lat, lng, radiusKm, search, city, locality, minRent, maxRent, propertyType, configuration, propertyId } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(24, Math.max(1, Number(req.query.limit) || 12));
     const query = { status: { $in: ["approved", null] } };
-    if (city) query.city = new RegExp(String(city).trim(), "i");
+    if (tenantId(req)) query.owner = { $ne: tenantId(req) };
+    if (city) {
+      const safeCity = String(city).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      query.city = new RegExp(`^${safeCity}$`, "i");
+    }
     if (locality) query.locality = new RegExp(String(locality).trim(), "i");
     if (propertyType === "Home") query.propertyType = { $in: ["Home", "Independent House", "Apartment", "Studio Apartment", "Villa"] };
     else if (propertyType) query.propertyType = propertyType;
@@ -61,6 +67,7 @@ const listProperties = async (req, res) => {
     if (minRent) query.rent.$gte = Number(minRent);
     if (maxRent) query.rent.$lte = Number(maxRent);
     let properties = await Property.find(query).populate("owner", "firstName lastName").sort({ createdAt: -1 });
+    const distances = new Map();
     const hasLocationFilter = lat != null || lng != null;
     if (hasLocationFilter) {
       const latitude = Number(lat);
@@ -81,19 +88,23 @@ const listProperties = async (req, res) => {
         const coordinates = property.location?.coordinates;
         if (!coordinates || coordinates.length !== 2) return Number.MAX_SAFE_INTEGER;
         const [propertyLng, propertyLat] = coordinates;
+        if (!Number.isFinite(propertyLng) || Math.abs(propertyLng) > 180 ||
+            !Number.isFinite(propertyLat) || Math.abs(propertyLat) > 90) return Infinity;
         const a = Math.sin(radians(propertyLat - latitude) / 2) ** 2 + Math.cos(radians(latitude)) * Math.cos(radians(propertyLat)) * Math.sin(radians(propertyLng - longitude) / 2) ** 2;
         const safeA = Math.min(1, Math.max(0, a));
         return 6371 * 2 * Math.atan2(Math.sqrt(safeA), Math.sqrt(1 - safeA));
       };
-      properties = properties
-        .map((property) => ({ property, distance: distance(property) }))
-        .filter((entry) => entry.distance <= maxDistanceKm)
-        .sort((a, b) => a.distance - b.distance)
-        .map((entry) => entry.property);
+      properties = properties.filter((property) => {
+        const km = distance(property);
+        if (km > maxDistanceKm) return false;
+        distances.set(property, km);
+        return true;
+      }).sort((a, b) => distances.get(a) - distances.get(b));
     }
     const start = (page - 1) * limit;
     const pageProperties = properties.slice(start, start + limit).map((property) => {
       const safeProperty = property.toObject();
+      if (hasLocationFilter) safeProperty.distanceKm = distances.get(property);
       safeProperty.address = publicLocationText(safeProperty);
       delete safeProperty.pinCode;
       return safeProperty;
@@ -104,10 +115,10 @@ const listProperties = async (req, res) => {
 const getProperty = async (req, res) => {
   const property = await Property.findById(req.params.id).populate("owner", "firstName lastName");
   if (!property) return res.status(404).json({ success: false, message: "Property not found." });
-  if (property.status && property.status !== "approved") return res.status(404).json({ success: false, message: "Property not found." });
+  if ((tenantId(req) && String(property.owner?._id) === tenantId(req)) || (property.status && property.status !== "approved")) return res.status(404).json({ success: false, message: "Property not found." });
   await Property.updateOne({ _id: property._id }, { $inc: { views: 1 } });
   let ownerCanView = false;
-  if (req.auth?.userId) ownerCanView = String(property.owner._id) === String(req.auth.userId);
+  if (req.auth?.userId) ownerCanView = String(property.owner?._id) === String(req.auth.userId);
   const safeProperty = property.toObject();
   if (!ownerCanView) delete safeProperty.pinCode;
   res.json({ success: true, property: safeProperty });

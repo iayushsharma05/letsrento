@@ -1,5 +1,6 @@
+import BrandLogo from "../BrandLogo";
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { navLinks } from "./NavLinks";
 import { getUnreadNotificationCount } from "../../services/propertyApi";
@@ -34,6 +35,8 @@ const Navbar = () => {
 
     useEffect(() => {
         document.documentElement.classList.toggle("dark-mode", darkMode);
+        document.documentElement.dataset.bsTheme = darkMode ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = darkMode ? "#102941" : "#009688";
         localStorage.setItem("letsrento-theme", darkMode ? "dark" : "light");
     }, [darkMode]);
 
@@ -57,7 +60,7 @@ const Navbar = () => {
         setLoadingNotificationCount(true);
         refreshCount();
         window.addEventListener("letsrento:notifications-updated", refreshCount);
-        const timer = window.setInterval(refreshCount, 10000);
+        const timer = window.setInterval(() => { if (!document.hidden) refreshCount(); }, 20000);
         return () => {
             mounted = false;
             window.removeEventListener("letsrento:notifications-updated", refreshCount);
@@ -67,11 +70,18 @@ const Navbar = () => {
 
     return (
 
-        <nav className="navbar navbar-expand-lg shadow-sm sticky-top">
+        <nav className="navbar navbar-expand-lg sticky-top">
             <div className="container">
                 <Link className="navbar-brand fw-bold" to={role === "buyer" ? "/buyer" : role === "seller" ? "/seller" : "/"}>
-                    <span className="navbar-brand-mark"><i className="bi bi-house-heart-fill" /></span> LetsRento
+                    <BrandLogo />
                 </Link>
+                {user && <div className="mobile-alerts d-flex d-lg-none ms-auto me-2">
+                    <Link to="/messages" aria-label="Messages"><i className="bi bi-chat-dots" /></Link>
+                    <Link to="/notifications" aria-label={`Notifications, ${unreadNotifications} unread`}>
+                        <i className="bi bi-bell" />
+                        {unreadNotifications > 0 && <span>{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
+                    </Link>
+                </div>}
                 <button
                     className="navbar-toggler"
                     type="button"
@@ -87,7 +97,7 @@ const Navbar = () => {
                     <ul className="navbar-nav ms-auto">
                         {links.map((item) => (
                             <li key={item.title} className="nav-item">
-                                <Link to={item.path} className="nav-link">{item.title}</Link>
+                                <NavLink to={item.path} end className="nav-link">{item.title}</NavLink>
                             </li>
                         ))}
                     </ul>
@@ -97,12 +107,12 @@ const Navbar = () => {
                         </button>
                         {role !== "guest" && (
                             <>
-                                <Link className="btn btn-light btn-sm" to="/messages"><i className="bi bi-chat-dots me-1" /> My chats</Link>
-                                <Link className="btn btn-light btn-sm position-relative" to="/notifications" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}>
+                                <NavLink className="btn btn-light btn-sm" to="/messages"><i className="bi bi-chat-dots me-1" /> My chats</NavLink>
+                                <NavLink className="btn btn-light btn-sm position-relative" to="/notifications" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}>
                                     <i className="bi bi-bell me-1" /> Notifications
                                     {loadingNotificationCount && <span className="spinner-border spinner-border-sm ms-1" role="status" aria-label="Loading notifications" />}
-                                    {unreadNotifications > 0 && <span className="badge rounded-pill text-bg-danger ms-1">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
-                                </Link>
+                                    {unreadNotifications > 0 && <span className="badge rounded-pill text-bg-primary ms-1">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
+                                </NavLink>
                             </>
                         )}
                         {role === "guest" ? (

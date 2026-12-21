@@ -4,11 +4,12 @@ export const getProperty = async (id) => (await api.get(`/properties/${id}`)).da
 export const getMyProperties = async () => (await api.get("/properties/mine")).data;
 export const createProperty = async (data) => (await api.post("/properties", data, { headers: { "Content-Type": "multipart/form-data" } })).data;
 export const updateProperty = async (id, data) => (await api.patch(`/properties/${id}`, data)).data;
-export const getMessages = async (propertyId, participant) => (await api.get(`/messages/${propertyId}`, { params: participant ? { participant } : {} })).data;
+export const getMessages = async (propertyId, participant, after) => (await api.get(`/messages/${propertyId}`, { params: { participant: participant || undefined, after } })).data;
+export const readConversation = async (propertyId, participant) => (await api.patch(`/messages/${propertyId}/read`, { participant })).data;
 export const sendMessage = async (propertyId, data) => (await api.post(`/messages/${propertyId}`, data)).data;
 export const getConversations = async () => (await api.get("/messages/conversations")).data;
 export const getDeal = async (propertyId, renter) => (await api.get(`/deals/${propertyId}`, { params: renter ? { renter } : {} })).data;
-export const getMyOrders = async () => (await api.get("/deals/orders")).data;
+export const getMyOrders = async (view) => (await api.get("/deals/orders", { params: { view } })).data;
 export const getConfirmedDealContact = async (propertyId, renter) => (await api.get(`/deals/${propertyId}/contacts`, { params: renter ? { renter } : {} })).data;
 export const acceptOffer = async (propertyId, renter) => (await api.post(`/deals/${propertyId}/accept`, { renter })).data;
 export const rejectOffer = async (propertyId, renter) => (await api.post(`/deals/${propertyId}/reject`, { renter })).data;

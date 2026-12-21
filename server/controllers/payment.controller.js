@@ -15,6 +15,20 @@ const {
 const donationAmounts = new Set([500, 1000, 1500, 2000]);
 class DonationReturnUrlConfigurationError extends Error {}
 
+const getDonationReturnOrigin = () => {
+  const configured = process.env.DONATION_RETURN_ORIGIN?.trim();
+  const origins = configured ? [configured] : (process.env.CLIENT_URL || "").split(",");
+  for (const value of origins) {
+    if (!URL.canParse(value.trim())) continue;
+    const url = new URL(value.trim());
+    const host = url.hostname.replace(/\.$/, "");
+    if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) continue;
+    if (/^(?:localhost|.*\.localhost|127\..*|0\.0\.0\.0|\[::1\]|\[::\])$/.test(host)) continue;
+    return url.origin;
+  }
+  throw new DonationReturnUrlConfigurationError("Set DONATION_RETURN_ORIGIN to the public HTTPS frontend origin.");
+};
+
 const donationView = (donation) => ({
   amount: donation.amount,
   status: donation.status,
@@ -50,6 +64,8 @@ const getDonationStatus = async (req, res) => {
     const context = await loadConfirmedDeal(req.params.dealId, req.auth.userId);
     if (context.error) return res.status(context.error.status).json({ success: false, message: context.error.message });
     const donation = await Donation.findOne({ deal: context.deal._id, donor: req.auth.userId });
+    // A mobile browser may never have made it back from the payment page.
+    if (donation?.status === "pending") return verifyStoredDonation(donation, res);
     return res.json({ success: true, donation: donation ? donationView(donation) : null });
   } catch (error) {
     console.error("Donation status lookup failed:", error?.name || "Error");
@@ -80,13 +96,9 @@ const createDonationOrder = async (req, res) => {
     if (existing?.status === "paid") {
       return res.status(409).json({ success: false, message: "Your donation for this deal has already been received." });
     }
-    if (existing?.status === "pending" && existing.paymentSessionId) {
-      return res.json({
-        success: true,
-        paymentSessionId: existing.paymentSessionId,
-        orderId: existing.cashfreeOrderId,
-        donation: donationView(existing),
-      });
+    const returnOrigin = getDonationReturnOrigin();
+    if (existing?.status === "pending") {
+      return verifyStoredDonation(existing, res, returnOrigin);
     }
     if (existing?.status === "creating" && Date.now() - existing.updatedAt.getTime() < 30000) {
       return res.status(409).json({ success: false, message: "Your donation checkout is being prepared. Please try again shortly." });
@@ -121,20 +133,6 @@ const createDonationOrder = async (req, res) => {
       }
     }
 
-    const clientOrigin = String(process.env.CLIENT_URL || "").split(",")[0].trim();
-    if (!clientOrigin) {
-      throw new DonationReturnUrlConfigurationError(
-        "Set CLIENT_URL in server/.env to your frontend origin (for example http://localhost:5173), then restart the backend."
-      );
-    }
-    let returnOrigin;
-    try {
-      returnOrigin = new URL(clientOrigin).origin;
-    } catch {
-      throw new DonationReturnUrlConfigurationError(
-        "CLIENT_URL must be a valid frontend URL in server/.env. Restart the backend after updating it."
-      );
-    }
     const participant = context.isOwner ? context.deal.renter : context.property.owner;
     const returnUrl = `${returnOrigin}/messages/chat?propertyId=${encodeURIComponent(String(context.property._id))}&participant=${encodeURIComponent(String(participant))}&cashfree_order_id={order_id}`;
     const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ").slice(0, 100);
@@ -192,9 +190,17 @@ const verifyDonationOrder = async (req, res) => {
     if (!/^lr_[a-f0-9]{32}$/.test(orderId)) return res.status(400).json({ success: false, message: "Invalid donation order." });
     const donation = await Donation.findOne({ cashfreeOrderId: orderId, donor: req.auth.userId });
     if (!donation) return res.status(404).json({ success: false, message: "Donation order not found." });
+    return verifyStoredDonation(donation, res);
+  } catch (error) {
+    return cashfreeErrorResponse(res, error);
+  }
+};
+
+const verifyStoredDonation = async (donation, res, resumeOrigin) => {
+  try {
     if (donation.status === "paid") return res.json({ success: true, donation: donationView(donation) });
 
-    const order = await getCashfreeOrder(orderId);
+    const order = await getCashfreeOrder(donation.cashfreeOrderId);
     if (
       order.order_id !== donation.cashfreeOrderId
       || Number(order.order_amount) !== donation.amount
@@ -206,14 +212,14 @@ const verifyDonationOrder = async (req, res) => {
 
     if (order.order_status === "PAID") {
       const paidDonation = await Donation.findOneAndUpdate(
-        { _id: donation._id, status: { $ne: "paid" } },
+        { _id: donation._id, cashfreeOrderId: donation.cashfreeOrderId, status: { $ne: "paid" } },
         { $set: { status: "paid", paidAt: new Date() } },
         { new: true }
       );
       if (paidDonation) {
         const notificationCreated = await notifyUser({
-          recipient: req.auth.userId,
-          actor: req.auth.userId,
+          recipient: donation.donor,
+          actor: donation.donor,
           property: donation.property,
           type: "donation_received",
           text: `Your ₹${donation.amount.toLocaleString("en-IN")} LetsRento donation was received.`,
@@ -229,8 +235,28 @@ const verifyDonationOrder = async (req, res) => {
     }
 
     if (["EXPIRED", "TERMINATED"].includes(order.order_status)) {
-      donation.status = "failed";
-      await donation.save();
+      await Donation.updateOne(
+        { _id: donation._id, cashfreeOrderId: donation.cashfreeOrderId, status: "pending" },
+        { $set: { status: "failed" } }
+      );
+      return res.json({ success: true, donation: donationView(await Donation.findById(donation._id)) });
+    }
+    if (resumeOrigin) {
+      // Cashfree keeps the original return URL for the lifetime of an order.
+      const returnUrl = order.order_meta?.return_url;
+      if (order.order_status !== "ACTIVE" || !donation.paymentSessionId ||
+          !URL.canParse(returnUrl) || new URL(returnUrl).origin !== resumeOrigin) {
+        return res.status(409).json({
+          success: false,
+          message: "This checkout cannot be resumed. Reopen the chat to check payment status or try again after the order expires.",
+        });
+      }
+      return res.json({
+        success: true,
+        paymentSessionId: donation.paymentSessionId,
+        orderId: donation.cashfreeOrderId,
+        donation: donationView(donation),
+      });
     }
     return res.json({ success: true, donation: donationView(donation) });
   } catch (error) {

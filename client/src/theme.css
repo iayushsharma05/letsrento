@@ -1,0 +1,148 @@
+/* The logo colors stay fixed. Text and interactive surfaces use higher-contrast shades. */
+:root {
+  --brand-teal: #009688;
+  --brand-navy: #102941;
+  --action: #00796e;
+  --action-hover: #006359;
+  --action-down: #00534d;
+  --primary: #006f65;
+  --primary-hover: #00544d;
+  --ink: var(--brand-navy);
+  --muted: #526b78;
+  --label: #344f60;
+  --canvas: #f4f9f9;
+  --card: #fff;
+  --field: #fff;
+  --tint: #edf4f5;
+  --line: #d8e6e8;
+  --field-line: #b9cfd2;
+  --seafoam: #def6f1;
+  --teal-line: #9ddbd0;
+  --focus: #00887b;
+  --green: #116d4c;
+  --mint: #e0f6e9;
+  --error: #b42b41;
+  --panel-shadow: 0 5px 20px rgb(16 41 65 / 5%);
+  --hero: linear-gradient(114deg, var(--brand-navy) 12%, #103e51 62%, #08655f);
+  --wash: radial-gradient(ellipse at 4% 0%, #cff3ea, transparent 48%),
+    radial-gradient(ellipse at 100% 95%, #dbe9f0, transparent 46%), var(--canvas);
+  --focus-ring: 0 0 0 .21rem rgb(0 150 136 / 18%);
+  --bs-font-sans-serif: "Nunito Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --bs-body-font-family: var(--bs-font-sans-serif);
+}
+
+html.dark-mode {
+  color-scheme: dark;
+  --primary: #6fe5d5;
+  --primary-hover: #9bf1e6;
+  --ink: #edf8fa;
+  --muted: #afc7d1;
+  --label: #d1e3ea;
+  --canvas: #081b29;
+  --card: #102941;
+  --field: #0b2033;
+  --tint: #1a384d;
+  --line: #284858;
+  --field-line: #406277;
+  --seafoam: #113e43;
+  --teal-line: #28766e;
+  --focus: #45d9c5;
+  --green: #8aebbe;
+  --mint: #113e36;
+  --error: #ff9ca7;
+  --panel-shadow: 0 6px 22px rgb(2 16 28 / 16%);
+  --hero: linear-gradient(114deg, #14334c, #114457 62%, #08655f);
+  --wash: radial-gradient(ellipse at 4% 0%, #0c423f, transparent 48%),
+    radial-gradient(ellipse at 100% 95%, #15344d, transparent 46%), var(--canvas);
+}
+
+/* Keep Bootstrap utilities, dropdowns and form controls on the same palette. */
+:root, html.dark-mode {
+  --bs-body-color: var(--ink);
+  --bs-body-bg: var(--card);
+  --bs-emphasis-color: var(--ink);
+  --bs-secondary-color: var(--muted);
+  --bs-secondary-bg: var(--tint);
+  --bs-tertiary-bg: var(--tint);
+  --bs-border-color: var(--line);
+  --bs-primary: var(--primary);
+  --bs-primary-rgb: 0, 121, 110;
+  --bs-primary-bg-subtle: var(--seafoam);
+  --bs-primary-border-subtle: var(--teal-line);
+  --bs-primary-text-emphasis: var(--primary);
+  --bs-link-color: var(--primary);
+  --bs-link-color-rgb: 0, 111, 101;
+  --bs-link-hover-color: var(--primary-hover);
+  --bs-link-hover-color-rgb: 0, 84, 77;
+  --bs-light-bg-subtle: var(--canvas);
+  --bs-focus-ring-color: rgb(0 150 136 / 20%);
+  --bs-border-radius: .7rem;
+  --bs-border-radius-sm: .55rem;
+  --bs-border-radius-xl: 1.25rem;
+}
+html.dark-mode {
+  --bs-link-color-rgb: 111, 229, 213;
+  --bs-link-hover-color-rgb: 155, 241, 230;
+}
+body { background: var(--canvas); color: var(--ink); }
+::selection { color: var(--brand-navy); background: #9ce9dc; }
+input, select, textarea { accent-color: var(--action); }
+input::placeholder, textarea::placeholder { color: var(--muted); }
+:where(a, button, input, select, textarea):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.form-control, .form-select { background-color: var(--field); border-color: var(--field-line); }
+.form-control:focus, .form-select:focus { border-color: var(--focus); box-shadow: var(--focus-ring); background-color: var(--field); }
+.btn { --bs-btn-font-weight: 700; }
+.btn-primary, .btn-outline-primary {
+  --bs-btn-hover-color: white;
+  --bs-btn-hover-bg: var(--action-hover);
+  --bs-btn-hover-border-color: var(--action-hover);
+  --bs-btn-active-color: white;
+  --bs-btn-active-bg: var(--action-down);
+  --bs-btn-active-border-color: var(--action-down);
+  --bs-btn-focus-shadow-rgb: 0, 150, 136;
+}
+.btn-primary {
+  --bs-btn-bg: var(--action);
+  --bs-btn-border-color: var(--action);
+  --bs-btn-disabled-bg: var(--action);
+  --bs-btn-disabled-border-color: var(--action);
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--primary);
+  --bs-btn-border-color: var(--focus);
+  --bs-btn-disabled-color: var(--primary);
+  --bs-btn-disabled-border-color: var(--teal-line);
+}
+.btn-light, .btn-outline-secondary {
+  --bs-btn-focus-shadow-rgb: 0, 150, 136;
+  --bs-btn-color: var(--ink);
+  --bs-btn-border-color: var(--line);
+  --bs-btn-hover-color: var(--primary);
+  --bs-btn-hover-bg: var(--seafoam);
+  --bs-btn-hover-border-color: var(--teal-line);
+  --bs-btn-active-color: var(--primary);
+  --bs-btn-active-bg: var(--seafoam);
+  --bs-btn-active-border-color: var(--teal-line);
+}
+.btn-light { --bs-btn-bg: var(--tint); }
+.btn-outline-secondary { --bs-btn-border-color: var(--field-line); }
+.btn-link { --bs-btn-focus-shadow-rgb: 0, 150, 136; --bs-btn-color: var(--primary); --bs-btn-hover-color: var(--primary-hover); }
+.dropdown-menu { --bs-dropdown-link-active-bg: var(--action); --bs-dropdown-link-hover-bg: var(--seafoam); }
+.bg-white { background-color: var(--card) !important; }
+.text-dark { color: var(--ink) !important; }
+.text-primary { color: var(--primary) !important; }
+.text-secondary, .text-muted { color: var(--muted) !important; }
+.text-danger { color: var(--error) !important; }
+.text-success { color: var(--green) !important; }
+.alert-info { --bs-alert-bg: var(--seafoam); --bs-alert-border-color: var(--teal-line); --bs-alert-color: var(--primary); }
+.dark-mode .btn-outline-danger { --bs-btn-color: var(--error); --bs-btn-border-color: var(--error); }
+.dark-mode .btn-outline-success { --bs-btn-color: var(--green); --bs-btn-border-color: var(--green); }
+
+.notifications-page .list-group-item button { color: var(--ink); }
+.notifications-page .list-group-item button:hover { box-shadow: inset 4px 0 var(--brand-teal); }
+.notifications-page .btn { font-size: .86rem; }
+.notifications-page .rounded-circle { border: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) {
+  .property-card:hover, .signup-btn:hover:not(:disabled), .role-option:hover:not(:disabled),
+  .lr-stats > *:hover i { transform: none; }
+}

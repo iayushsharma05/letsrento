@@ -1,3 +1,4 @@
+import BrandLogo from "../../components/BrandLogo";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
@@ -95,7 +96,7 @@ const SignupForm = () => {
     <>
     <section className="signup-card" aria-labelledby="signup-heading">
       <div className="signup-card__header">
-        <div className="signup-card__icon"><i className="bi bi-house-heart-fill" /></div>
+        <BrandLogo className="brand-centered d-lg-none" />
         <p className="eyebrow">Start your rental journey</p>
         <h2 id="signup-heading">Create your account</h2>
         <p>Everything you need to find a home, with no broker in between.</p>

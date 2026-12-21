@@ -21,15 +21,19 @@ const getDeal = async (req, res) => {
 const listMyOrders = async (req, res) => {
   try {
     const userId = req.auth.userId;
-    const properties = await Property.distinct("_id", { owner: userId });
+    const dashboard = req.query.view === "dashboard";
+    const asOwner = ["owner", "seller"].includes(req.auth.activeRole);
+    const renterFilter = { renter: userId };
+    const ownerFilter = dashboard && !asOwner ? null : { property: { $in: await Property.distinct("_id", { owner: userId }) } };
+    const scope = dashboard ? (asOwner ? ownerFilter : renterFilter) : { $or: [renterFilter, ownerFilter] };
     const deals = await Deal.find({
-      status: { $in: ["accepted", "confirmed"] },
-      $or: [{ renter: userId }, { property: { $in: properties } }],
+      status: { $in: dashboard ? ["pending", "accepted", "confirmed"] : ["accepted", "confirmed"] },
+      ...scope,
     })
       .populate("renter", "firstName lastName")
-      .populate({ path: "property", select: "title city owner", populate: { path: "owner", select: "firstName lastName" } })
+      .populate({ path: "property", select: "title city owner images", populate: { path: "owner", select: "firstName lastName" } })
       .sort({ updatedAt: -1 })
-      .limit(50);
+      .lean();
 
     const orders = deals.filter((deal) => deal.property && deal.renter).map((deal) => {
       const property = deal.property;
@@ -44,6 +48,7 @@ const listMyOrders = async (req, res) => {
         propertyId: property._id,
         propertyTitle: property.title,
         city: property.city,
+        image: property.images?.[0],
         isOwner,
         participant: isOwner ? deal.renter : property.owner,
       };

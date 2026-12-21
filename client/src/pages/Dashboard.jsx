@@ -1,194 +1,126 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { getMyProperties, getNotifications, markNotificationRead } from "../services/propertyApi";
-import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
+import { getMyOrders, getMyProperties, getConversations, getNotifications, markNotificationRead } from "../services/propertyApi";
+import { SkeletonRows } from "../components/LoadingStates";
+import { ThreadRow, DealRow, timeLabel, moveDate, chatPath } from "./Threads";
+import { useFeed } from "./useFeed";
 
-const Dashboard = ({ role }) => {
+const loadDeals = () => getMyOrders("dashboard");
+
+function Dashboard({ role }) {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const isBuyer = role === "buyer";
-  const [listingCount, setListingCount] = useState(undefined);
-  const [activities, setActivities] = useState([]);
-  const [activityLoading, setActivityLoading] = useState(true);
-  const [activityError, setActivityError] = useState("");
-  const [openingActivityId, setOpeningActivityId] = useState("");
+  const owner = role === "seller";
+  const [listings, setListings] = useState(null);
+  const [tab, setTab] = useState("All");
+  const deals = useFeed(loadDeals);
+  const chats = useFeed(getConversations);
+  const activity = useFeed(getNotifications, 20000);
+  const orders = deals.data?.orders || [];
+  const confirmed = orders.filter((order) => order.status === "confirmed");
+  const offers = orders.filter((order) => order.status !== "confirmed");
+  const visible = tab === "Confirmed" ? confirmed : tab === "Offers" ? offers : orders;
+  const threads = (chats.data?.conversations || []).filter((item) => item.isOwner === owner);
+  const unread = threads.reduce((sum, item) => sum + item.unread, 0);
+  const action = offers.find((order) => order.status === (owner ? "pending" : "accepted"));
+  const today = new Date().toLocaleDateString("sv-SE");
+  const upcoming = confirmed.filter((item) => item.moveInDate?.slice(0, 10) >= today)
+    .sort((a, b) => a.moveInDate.localeCompare(b.moveInDate))[0];
+  const focus = action || upcoming;
+  const activityPath = (item) => {
+    if (!item.property?._id || item.type === "donation_received") return "/notifications";
+    if (item.type.startsWith("property_")) return "/properties/" + item.property._id;
+    return chatPath(item.property._id, item.actor?._id);
+  };
+  const activities = activity.data?.notifications?.slice(0, 3) || [];
 
   useEffect(() => {
     let active = true;
-    if (!isBuyer) {
-      getMyProperties()
-        .then(({ properties }) => { if (active) setListingCount(properties.length); })
-        .catch(() => { if (active) setListingCount(null); });
-    }
+    if (owner) getMyProperties().then(({ properties }) => {
+      if (active) setListings(properties);
+    }).catch(() => { if (active) setListings(false); });
+    return () => { active = false; };
+  }, [owner]);
 
-    const loadActivity = () => {
-      getNotifications()
-        .then(({ notifications }) => {
-          if (active) {
-            setActivities((notifications || []).slice(0, 4));
-            setActivityError("");
-          }
-        })
-        .catch((error) => {
-          if (active) setActivityError(error.response?.data?.message || "Could not load recent activity.");
-        })
-        .finally(() => { if (active) setActivityLoading(false); });
-    };
-    loadActivity();
-    const timer = window.setInterval(loadActivity, 30000);
-
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [isBuyer]);
-
-  const openActivity = async (item) => {
-    try {
-      setOpeningActivityId(item._id);
-      if (!item.readAt) {
-        await markNotificationRead(item._id);
-        window.dispatchEvent(new Event("letsrento:notifications-updated"));
-      }
-    } catch {
-      setActivityError("Could not update notification status.");
-    } finally {
-      setOpeningActivityId("");
-    }
-
-    if (item.property?._id) {
-      navigate("/messages/chat", {
-        state: { propertyId: item.property._id, participant: item.actor?._id || "" },
-      });
-    } else {
-      navigate("/notifications");
-    }
-  };
-
-  const isOwnerHasListings = listingCount > 0;
-  const showFirstListingPrompt = listingCount === 0;
-
-  return (
-    <main className="dashboard-page bg-light min-vh-100">
-      <div className="container py-5">
-        <header className="mb-5">
-          <span className="badge bg-primary-subtle text-primary text-uppercase px-3 py-2 rounded-pill fw-semibold mb-2">
-            {isBuyer ? "Renter Hub" : "Owner Console"}
-          </span>
-          <h1 className="display-5 fw-bold text-dark tracking-tight">
-            Welcome back, <span className="text-primary">{user?.firstName || "there"}</span>.
-          </h1>
-          <p className="lead text-muted col-lg-7 p-0 m-0">
-            {isBuyer
-              ? "Start exploring premium homes, track your applications, and match your next move."
-              : "Track your active listings, monitor recent conversations, and close deals faster."}
-          </p>
-        </header>
-
-        <div className="row g-4">
-          <div className="col-12 col-lg-8">
-            <div className="card border-0 shadow-sm p-4 p-md-5 bg-white rounded-4 h-100 position-relative overflow-hidden">
-              <div className="position-absolute end-0 top-0 translate-middle-y opacity-10 text-primary d-none d-sm-block" style={{ fontSize: "12rem", marginRight: "-2rem" }}>
-                <i className={`bi ${isBuyer ? "bi-search-heart" : "bi-house-add"}`} />
-              </div>
-              <div className="position-relative z-1 max-w-md">
-                <div className="bg-primary-subtle text-primary p-3 rounded-3 d-inline-block mb-4">
-                  <i className={`bi ${isBuyer ? "bi-search-heart" : "bi-house-add"} fs-3`} />
-                </div>
-
-                <h2 className="h3 fw-bold text-dark mb-2">
-                  {isBuyer
-                    ? "Find your next dream home"
-                    : showFirstListingPrompt
-                      ? "List your first property"
-                      : isOwnerHasListings
-                        ? "Your listings are live"
-                        : "Manage your listings"}
-                </h2>
-                <p className="text-muted mb-4">
-                  {!isBuyer && listingCount === undefined
-                    ? <span className="ui-skeleton dashboard-count-skeleton" aria-label="Loading listings" />
-                    : isBuyer
-                    ? "Browse available homes, review the details, and contact owners when you are ready."
-                    : showFirstListingPrompt
-                      ? "Publish a property to reach renters. Your chats and accepted offers will appear in their own sections."
-                      : isOwnerHasListings
-                        ? `You have ${listingCount} ${listingCount === 1 ? "property" : "properties"} listed. Keep track of renter conversations and accepted offers from your workspace.`
-                        : "Open your listings to manage properties and review recent activity."}
-                </p>
-
-                {isBuyer ? (
-                  <Link className="btn btn-primary btn-lg rounded-3 px-4 shadow-sm fw-semibold d-inline-flex align-items-center gap-2" to="/properties">
-                    Explore Listings <i className="bi bi-arrow-right" />
-                  </Link>
-                ) : (
-                  <div className="d-flex flex-wrap gap-2">
-                    <Link className="btn btn-primary btn-lg rounded-3 px-4 shadow-sm fw-semibold d-inline-flex align-items-center gap-2" to={showFirstListingPrompt ? "/seller/new-property" : "/seller/properties"}>
-                      {showFirstListingPrompt ? "Get Started Now" : "Manage listings"} <i className="bi bi-arrow-right" />
-                    </Link>
-                    {isOwnerHasListings && <Link className="btn btn-outline-primary btn-lg rounded-3 px-4" to="/seller/new-property">Post another property</Link>}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="col-12 col-lg-4">
-            <div className="d-flex flex-column gap-4 h-100">
-              <section className="card border-0 shadow-sm p-4 bg-white rounded-4 flex-grow-1">
-                <div className="d-flex justify-content-between align-items-start gap-2 mb-3">
-                  <div>
-                    <h2 className="h5 fw-bold m-0">Recent Activity</h2>
-                    <p className="small text-muted mb-0 mt-1">Messages and offer updates</p>
-                  </div>
-                  <Link to="/notifications" className="text-decoration-none small fw-semibold">View all</Link>
-                </div>
-
-                {activityLoading ? (
-                  <SkeletonRows count={4} className="dashboard-activity-skeleton" />
-                ) : activities.length ? (
-                  <div className="dashboard-activity-list">
-                    {activities.map((item) => (
-                      <button className="dashboard-activity-item" type="button" key={item._id} onClick={() => openActivity(item)} disabled={openingActivityId === item._id} aria-busy={openingActivityId === item._id}>
-                        <span className={`dashboard-activity-icon ${item.readAt ? "" : "is-unread"}`}><i className={`bi ${item.type === "message_received" ? "bi-chat-dots" : "bi-house-check"}`} /></span>
-                        <span className="dashboard-activity-copy">
-                          <strong>{item.text}</strong>
-                          <small>{item.property?.title || "Rental activity"} · {new Date(item.createdAt).toLocaleDateString()}</small>
-                        </span>
-                        {openingActivityId === item._id
-                          ? <span className="spinner-border spinner-border-sm" role="status" aria-label="Opening activity" />
-                          : !item.readAt && <span className="activity-unread-dot" aria-label="Unread" />}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-3 my-auto">
-                    <div className="text-muted mb-2"><i className="bi bi-chat-left-dots fs-3" /></div>
-                    <p className="small text-muted m-0">{activityError || "New messages and offer updates will appear here."}</p>
-                  </div>
-                )}
-
-                <Link to="/messages" className="btn btn-outline-primary btn-sm mt-3 align-self-start">My chats</Link>
-              </section>
-
-              <section className="card border-0 shadow-sm p-4 bg-dark text-white rounded-4">
-                <h2 className="h5 fw-bold mb-2">Need Guidance?</h2>
-                <p className="small text-white-50 mb-3">
-                  {isBuyer
-                    ? "Review a property before contacting the owner, then track the offer in your chats."
-                    : "Review offers, respond to renter chats, and confirm the next steps."}
-                </p>
-                <Link to={isBuyer ? "/properties" : "/messages"} className="text-white small fw-semibold text-decoration-none d-flex align-items-center gap-1">
-                  {isBuyer ? "Browse properties" : "Open My chats"} <i className="bi bi-arrow-right" />
-                </Link>
-              </section>
-            </div>
-          </div>
+  return <main className="lr-space">
+    <div className="lr-home">
+      <header className="lr-heading">
+        <div><span className="lr-kicker">{owner ? "Owner" : "Tenant"} dashboard</span>
+          <h1>Hi, {user?.firstName || "there"}</h1></div>
+        <Link className="lr-action lr-primary" to={owner ? "/seller/new-property" : "/properties"}>
+          <i className={"bi " + (owner ? "bi-plus-lg" : "bi-search")} />{owner ? "Add listing" : "Find homes"}
+        </Link>
+      </header>
+      <section className="lr-overview" aria-label="Your rental overview">
+        <div className="lr-feature">
+          <div className="lr-kicker">{action ? "Your next step" : upcoming ? "Upcoming move-in" : owner ? "Your portfolio" : "Your search"}</div>
+          <h2>{action ? (owner ? "Review a new offer" : "Ready to confirm?") : upcoming ? moveDate(upcoming.moveInDate)
+            : owner ? listings === false ? "Manage your listings" : listings?.length ? listings.filter((item) => item.isAvailable).length + " of " + listings.length + " listings available" : listings ? "List your first home" : "Your listings"
+            : user?.city ? "Explore homes in " + user.city : "Find a place to call home"}</h2>
+          <p>{focus ? focus.propertyTitle : owner ? "Update availability, photos and rental details." : "Compare rent and talk directly with owners."}</p>
+          <Link to={focus ? chatPath(focus.propertyId, focus.participant?._id) : owner ? (listings && !listings.length ? "/seller/new-property" : "/seller/properties") : "/properties"}>
+            {focus ? "Open conversation" : owner ? listings && !listings.length ? "Add property" : "Manage listings" : "Browse homes"} <i className="bi bi-arrow-right" />
+          </Link>
+          <svg className="lr-skyline" aria-hidden="true" viewBox="0 0 250 164" fill="none">
+            <circle cx="156" cy="92" r="90" fill="currentColor" opacity=".12" />
+            <circle cx="207" cy="46" r="19" fill="currentColor" opacity=".47" />
+            <g stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round">
+              <path d="M20 164V119L62 89l43 30v45M33 121v43m19 0v-25h21v25m32-42 13-12" />
+              <path d="M89 107V42l54-25v76m0-76 24 13v45M103 60l25-11m-25 29 25-11m-25 29 25-11" />
+              <path d="M115 116l60-46 61 46m-108-7v55m96 0v-55m-80 55v-38h20v38m18-38h24v18h-24z" />
+            </g>
+          </svg>
         </div>
+        <div className="lr-stats lr-panel">
+          <button onClick={() => setTab("Confirmed")}><i className="bi bi-house-check" /><strong>{deals.data ? confirmed.length : "—"}</strong><span>Confirmed deals</span></button>
+          <button onClick={() => setTab("Offers")}><i className="bi bi-file-earmark-text" /><strong>{deals.data ? offers.length : "—"}</strong><span>Open offers</span></button>
+          <Link to="/messages"><i className="bi bi-chat-dots" /><strong>{chats.data ? unread : "—"}</strong><span>Unread messages</span></Link>
+        </div>
+      </section>
+
+      <div className="lr-columns">
+        <div>
+          <section className="lr-panel">
+            <div className="lr-section-head"><h2>My deals</h2><i className="bi bi-key" /></div>
+            <div className="lr-filters px-3">{["All", "Offers", "Confirmed"].map((value) =>
+              <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{value}</button>)}</div>
+            {deals.error && <p role="alert" className="p-3">{deals.error}</p>}
+            {!deals.data && !deals.error ? <div className="p-3"><SkeletonRows count={2} /></div> :
+              visible.length ? visible.map((order) => <DealRow key={order.id} order={order} />) :
+              <div className="lr-empty"><i className="bi bi-house-heart" /><h3>{tab === "Confirmed" ? "No confirmed deals yet" : "No offers here yet"}</h3>
+                <p>{owner ? "Offers from tenants will appear here." : "Open a property chat to make an offer."}</p>
+                <Link to={owner ? "/seller/properties" : "/properties"}>{owner ? "View my listings" : "Explore properties"}</Link>
+              </div>}
+          </section>
+          <section className="lr-panel">
+            <div className="lr-section-head"><h2>Recent chats</h2><Link to="/messages">All chats <i className="bi bi-arrow-up-right" /></Link></div>
+            {chats.error && <p className="p-3">{chats.error}</p>}
+            {threads.slice(0, 3).map((item) => <ThreadRow item={item} key={item.propertyId + item.participant._id} />)}
+            {chats.data && !threads.length && <p className="lr-note">New conversations will appear here.</p>}
+          </section>
+        </div>
+        <aside>
+          <section className="lr-panel">
+            <div className="lr-section-head"><h2>Activity</h2><Link to="/notifications">View all</Link></div>
+            {activity.error && <p className="p-3">{activity.error}</p>}
+            {activities.map((item) => <Link className="lr-row lr-activity" key={item._id} to={activityPath(item)}
+              onClick={() => {
+                if (!item.readAt) markNotificationRead(item._id)
+                  .then(() => window.dispatchEvent(new Event("letsrento:notifications-updated")))
+                  .catch(() => {});
+              }}>
+              <i className={"bi " + (item.readAt ? "bi-bell" : "bi-bell-fill")} />
+              <span>{item.text}<small>{item.property?.title} · {timeLabel(item.createdAt)}</small></span>
+            </Link>)}
+            {activity.data && !activities.length && <p className="lr-note">No updates yet.</p>}
+          </section>
+          <Link className="lr-panel lr-alert-link" to="/notifications">
+            <i className="bi bi-phone-vibrate" /><span><strong>Message alerts</strong><small>Manage sound and device notifications</small></span><i className="bi bi-chevron-right" />
+          </Link>
+        </aside>
       </div>
-    </main>
-  );
-};
+    </div>
+  </main>;
+}
 
 export default Dashboard;

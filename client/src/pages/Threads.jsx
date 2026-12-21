@@ -1,0 +1,51 @@
+import { Link } from "react-router-dom";
+
+export const nameOf = (person) => [person?.firstName, person?.lastName].filter(Boolean).join(" ") || "LetsRento member";
+export const rent = (value) => "₹" + Number(value).toLocaleString("en-IN");
+export const moveDate = (value) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const chatPath = (propertyId, participant) => "/messages/chat?" + new URLSearchParams({ propertyId, participant: participant || "" });
+export const timeLabel = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  today.setDate(today.getDate() - 1);
+  return date.toDateString() === today.toDateString() ? "Yesterday" : date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+};
+
+export function Avatar({ person }) {
+  const name = nameOf(person);
+  return person?.profilePicture
+    ? <img className="lr-avatar" alt="" src={person.profilePicture} />
+    : <span aria-hidden="true" className={"lr-avatar tone-" + (name.charCodeAt(0) % 4)}>{name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</span>;
+}
+
+export function ThreadRow({ item }) {
+  return <Link className={"lr-row thread-row" + (item.unread ? " has-unread" : "")} to={chatPath(item.propertyId, item.participant._id)}>
+    <Avatar person={item.participant} />
+    <span className="lr-copy">
+      <strong>{nameOf(item.participant)}</strong>
+      <span className="thread-property"><i className="bi bi-house-door" /> {item.propertyTitle}</span>
+      <span>{item.sentByMe && "You · "}{item.lastMessage}</span>
+    </span>
+    <span className="thread-tail">
+      <time dateTime={item.updatedAt}>{timeLabel(item.updatedAt)}</time>
+      {item.unread > 0 && <span className="lr-unread" aria-label={item.unread + " unread"}>{item.unread}</span>}
+    </span>
+  </Link>;
+}
+
+export function DealRow({ order }) {
+  const status = order.status === "confirmed" ? "Confirmed" : order.status === "pending"
+    ? (order.isOwner ? "Review offer" : "Offer sent")
+    : (order.isOwner ? "Awaiting tenant" : "Confirm offer");
+  return <Link className="lr-row deal-row" to={chatPath(order.propertyId, order.participant?._id)}>
+    {order.image ? <img className="deal-cover" src={order.image} alt="" /> : <span className="deal-cover"><i className="bi bi-houses" /></span>}
+    <span className="lr-copy">
+      <strong>{order.propertyTitle}</strong>
+      <span>{nameOf(order.participant)} · {rent(order.offerAmount)}/mo</span>
+      {order.moveInDate && <span>Move-in · {moveDate(order.moveInDate)}</span>}
+    </span>
+    <span className={"lr-tag " + order.status}>{status}</span>
+  </Link>;
+}

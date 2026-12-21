@@ -1,3 +1,4 @@
+import BrandLogo from "./BrandLogo";
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import "./LoadingStates.css";
@@ -5,8 +6,7 @@ import "./LoadingStates.css";
 export const AppBootloader = () => (
   <main className="app-bootloader" role="status" aria-live="polite" aria-busy="true">
     <div className="app-bootloader__content">
-      <span className="app-bootloader__mark" aria-hidden="true">LR</span>
-      <strong>LetsRento</strong>
+      <BrandLogo />
       <span className="app-bootloader__spinner" aria-hidden="true" />
       <span className="visually-hidden">Loading your account…</span>
     </div>

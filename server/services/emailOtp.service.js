@@ -41,7 +41,7 @@ const consumeRateLimit = async ({ scope, value, limit, windowMs }) => {
             expiresAt: { $cond: [expired, expiresAt, "$expiresAt"] },
           },
         }],
-        { upsert: true, new: true }
+        { upsert: true, updatePipeline: true, returnDocument: "after" }
       );
       return rateLimit.count <= limit;
     } catch (error) {

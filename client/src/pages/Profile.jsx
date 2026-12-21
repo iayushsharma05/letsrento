@@ -1,6 +1,7 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import AccountStatus from "../components/AccountStatus";
 import { switchAccount, updateProfilePicture } from "../services/authApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel } from "../components/LoadingStates";
@@ -10,7 +11,7 @@ const Profile = () => {
   const [savingRole, setSavingRole] = useState("");
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const navigate = useNavigate();
-  const initials = `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || ""}` || "LR";
+  const initials = `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || ""}`;
   const activeRole = user?.activeRole || user?.role;
 
   const changeMode = async (role) => {
@@ -62,19 +63,28 @@ const Profile = () => {
             <label className="profile-avatar-upload" htmlFor="profile-picture">
               {user?.profilePicture
                 ? <img src={user.profilePicture} alt={`${user.firstName}'s profile`} />
-                : <span>{initials}</span>}
+                : initials ? <span>{initials}</span> : <img src="/icon-192.png?v=3" alt="LetsRento" />}
               <i className={`bi ${uploadingPicture ? "bi-hourglass-split" : "bi-camera-fill"}`} aria-hidden="true" />
               <input id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPicture} disabled={uploadingPicture} />
             </label>
             <div className="profile-identity-copy">
               <h2>{user?.firstName} {user?.lastName}</h2>
               <p><i className="bi bi-envelope" /> {user?.email || "No email added"}</p>
-              <span className="profile-mode-badge"><i className="bi bi-person-badge" /> {activeRole === "owner" || activeRole === "seller" ? "Owner mode" : "Tenant mode"}</span>
+              <div className="profile-badges">
+                <AccountStatus user={user} />
+                <span className="profile-mode-badge"><i className="bi bi-person-badge" /> {activeRole === "owner" || activeRole === "seller" ? "Owner mode" : "Tenant mode"}</span>
+              </div>
             </div>
             <label className="btn btn-outline-primary profile-photo-button" htmlFor="profile-picture">
               <BusyLabel busy={uploadingPicture} label="Uploading picture…">Change picture</BusyLabel>
             </label>
           </header>
+
+          {!user.profileComplete ? (
+            <Link to="/complete-profile" state={{ fromProfile: true }} className="profile-complete-link">
+              Complete profile <i className="bi bi-arrow-right" aria-hidden="true" />
+            </Link>
+          ) : !user.accountVerified && <p className="small mt-3 mb-0">Your profile is complete. Contact support to confirm your email address.</p>}
 
           <div className="profile-info-grid" aria-label="Account details">
             <div><span>Username</span><strong>{user?.username ? `@${user.username}` : "Not set"}</strong></div>

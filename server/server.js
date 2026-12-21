@@ -1,4 +1,5 @@
 require("dotenv").config({ path: `${__dirname}/.env` });
+require("./config/developmentPush")();
 
 const app = require("./app");
 const connectDB = require("./config/db");

@@ -32,21 +32,37 @@ const requireCloudinaryConfig = (req, res, next) => {
   return next();
 };
 
-router.get("/", listProperties);
+// Guests can browse. Use the current database role after an account switch.
+const identifyViewer = (req, res, next) =>
+  req.headers.authorization || req.cookies?.letsrento_session ? authenticate(req, res, next) : next();
+
+router.get("/", identifyViewer, listProperties);
 router.get("/mine", authenticate, myProperties);
-router.get("/:id", getProperty);
+router.get("/:id", identifyViewer, getProperty);
 router.patch("/:id", authenticate, updateProperty);
 router.post("/:id/repost", authenticate, repostProperty);
 router.post("/:id/book-offline", authenticate, markPropertyBookedOffline);
 cloudinary.config(cloudinaryConfig);
 const storage = new CloudinaryStorage({ cloudinary, params: { folder: "letsrento/properties", allowed_formats: ["jpg", "jpeg", "png", "webp"] } });
-const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, file.mimetype.startsWith("image/")) });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
+      return cb(new Error("Choose JPG, PNG or WebP photos."));
+    }
+    return cb(null, true);
+  },
+});
 const uploadImages = (req, res, next) => {
   upload.array("images", 5)(req, res, (error) => {
     if (error) {
-      console.error("Cloudinary upload error:", error);
-      return res.status(400).json({ success: false, message: error.message || "Image upload failed. Check Cloudinary credentials and file type." });
+      const message = error.code === "LIMIT_FILE_SIZE" ? "Each photo must be under 5 MB."
+        : error.code === "LIMIT_UNEXPECTED_FILE" ? "Choose up to five property photos."
+          : error.message || "Could not upload your photos. Please try again.";
+      return res.status(400).json({ success: false, message });
     }
+    if (!req.files?.length) return res.status(400).json({ success: false, message: "Add at least one property photo." });
     return next();
   });
 };

@@ -1,4 +1,6 @@
-import { Navigate, Route, Routes, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { useLiveUpdates } from "./services/live";
+import "./pages/Workspace.css";
 import { useAuth } from "./context/AuthContext";
 import MainLayout from "./components/Layouts/MainLayout";
 import { AppBootloader, RouteProgress } from "./components/LoadingStates";
@@ -19,8 +21,12 @@ import Notifications from "./pages/Notifications";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
   const { user, isLoading } = useAuth();
+  const { pathname, search } = useLocation();
   if (isLoading) return <AppBootloader />;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    const preserveDestination = pathname === "/messages/chat" || pathname === "/notifications";
+    return <Navigate to={preserveDestination ? `/login?redirect=${encodeURIComponent(pathname + search)}` : "/login"} replace />;
+  }
   if (needsRole && !user.role) return <Navigate to="/choose-role" replace />;
   return children;
 };
@@ -38,10 +44,15 @@ const LegacyMessageRedirect = () => {
 };
 
 function AppRoutes() {
+  const { user } = useAuth();
+  const role = user?.activeRole || user?.role;
+  const home = !user?.firstName || !user?.lastName || !user?.city ? "/complete-profile"
+    : role === "admin" ? "/profile" : !role ? "/choose-role"
+      : ["owner", "seller"].includes(role) ? "/seller" : "/buyer";
   return <>
     <RouteProgress />
     <Routes>
-    <Route path="/" element={<Signup />} />
+    <Route path="/" element={user ? <Navigate to={home} replace /> : <Signup />} />
     <Route path="/signup" element={<Signup />} />
     <Route path="/login" element={<Login />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -67,7 +78,8 @@ function AppRoutes() {
 }
 
 function App() {
-  const { isLoading } = useAuth();
+  const { isLoading, user } = useAuth();
+  useLiveUpdates(user?.id);
   if (isLoading) return <AppBootloader />;
   return <AppRoutes />;
 }

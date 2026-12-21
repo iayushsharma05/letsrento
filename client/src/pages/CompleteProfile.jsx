@@ -1,6 +1,8 @@
+import BrandLogo from "../components/BrandLogo";
+import AccountStatus from "../components/AccountStatus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { updateProfile } from "../services/authApi";
 import { useAuth } from "../context/AuthContext";
 import { LOCATION_STORAGE_KEY } from "../services/location";
@@ -9,10 +11,15 @@ import { BusyLabel } from "../components/LoadingStates";
 const CompleteProfile = () => {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
+  const fromProfile = useLocation().state?.fromProfile;
   const [saving, setSaving] = useState(false);
   const [detectingLocation, setDetectingLocation] = useState(false);
-  const [form, setForm] = useState({ firstName: user?.firstName || "", lastName: user?.lastName || "", email: user?.email || "", gender: user?.gender || "", city: user?.city || "" });
-  const [locationStatus, setLocationStatus] = useState("We can use your location to set your city and show homes nearby.");
+  const [form, setForm] = useState({
+    firstName: user.firstName || "", lastName: user.lastName || "", email: user.email || "",
+    username: user.username || "", phone: user.phone || user.mobile || "",
+    gender: user.gender === "Prefer not to say" ? "" : user.gender || "", city: user.city || "",
+  });
+  const [locationStatus, setLocationStatus] = useState(user.city ? "" : "We can use your location to set your city.");
   const locationRequested = useRef(false);
   const cityEdited = useRef(false);
 
@@ -53,10 +60,10 @@ const CompleteProfile = () => {
   }, []);
 
   useEffect(() => {
-    if (locationRequested.current) return;
+    if (locationRequested.current || user.city) return;
     locationRequested.current = true;
     detectLocation();
-  }, [detectLocation]);
+  }, [detectLocation, user.city]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -65,7 +72,7 @@ const CompleteProfile = () => {
       const response = await updateProfile(form);
       updateUser(response.user);
       toast.success(response.message);
-      navigate("/choose-role", { replace: true });
+      navigate(fromProfile ? "/profile" : "/choose-role", { replace: true });
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not complete profile");
     } finally {
@@ -78,21 +85,31 @@ const CompleteProfile = () => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
   };
 
-  return <main className="auth-page"><section className="login-card" style={{ maxWidth: "620px" }}>
-    <p className="eyebrow">Almost there</p>
+  return <main className="auth-page"><section className="login-card complete-profile">
+    <BrandLogo className="brand-centered" />
+    <AccountStatus user={user} />
     <h1>Complete your profile</h1>
-    <p>These details help owners and tenants contact the right person. Your exact location is not shown to other users.</p>
+    <p>Confirm your contact details and city. Your exact location stays private.</p>
     <form className="signup-form" onSubmit={submit}>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="firstName">First name</label><input id="firstName" name="firstName" className="form-control auth-input" value={form.firstName} onChange={change} required /></div>
         <div className="form-field"><label className="auth-label" htmlFor="lastName">Last name</label><input id="lastName" name="lastName" className="form-control auth-input" value={form.lastName} onChange={change} required /></div>
       </div>
-      <div className="form-field"><label className="auth-label" htmlFor="email">Email address</label><input id="email" name="email" type="email" className="form-control auth-input" value={form.email} onChange={change} /></div>
+      <div className="form-field"><label className="auth-label" htmlFor="email">Email address</label><input id="email" name="email" type="email" className="form-control auth-input" value={form.email} readOnly /></div>
       <div className="form-row">
-        <div className="form-field"><label className="auth-label" htmlFor="gender">Gender</label><select id="gender" name="gender" className="form-control auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option><option>Prefer not to say</option></select></div>
-        <div className="form-field"><label className="auth-label" htmlFor="city">Current city</label><input id="city" name="city" className="form-control auth-input" value={form.city} onChange={change} required /><small className="form-text">{locationStatus} Location lookup by OpenStreetMap.</small><button type="button" className="btn btn-link p-0 mt-2" onClick={detectLocation} disabled={detectingLocation || saving}><BusyLabel busy={detectingLocation} label="Detecting location…"><i className="bi bi-geo-alt me-1" />Use my current location</BusyLabel></button></div>
+        <div className="form-field"><label className="auth-label" htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" minLength={3} maxLength={30} className="form-control auth-input" value={form.username} onChange={change} required /></div>
+        <div className="form-field"><label className="auth-label" htmlFor="phone">Phone number</label><input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="Indian mobile number" className="form-control auth-input" value={form.phone} onChange={change} required /></div>
       </div>
-      <button className="signup-btn" disabled={saving} type="submit"><BusyLabel busy={saving} label="Saving profile…">Continue <i className="bi bi-arrow-right" /></BusyLabel></button>
+      <div className="form-row">
+        <div className="form-field"><label className="auth-label" htmlFor="gender">Gender (optional)</label><select id="gender" name="gender" className="form-select auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option></select></div>
+        <div className="form-field"><label className="auth-label" htmlFor="city">Current city</label><input id="city" name="city" className="form-control auth-input" value={form.city} onChange={change} required /></div>
+      </div>
+      <div>
+        <button type="button" className="btn btn-link p-0" onClick={detectLocation} disabled={detectingLocation || saving}><BusyLabel busy={detectingLocation} label="Detecting location…"><i className="bi bi-geo-alt me-1" />Use my current location</BusyLabel></button>
+        {locationStatus && <small className="form-text d-block" role="status">{locationStatus} Location lookup by OpenStreetMap.</small>}
+      </div>
+      <button className="signup-btn" disabled={saving} type="submit"><BusyLabel busy={saving} label="Saving profile…">{fromProfile ? "Save profile" : "Continue"} <i className="bi bi-arrow-right" /></BusyLabel></button>
+      {fromProfile && <Link className="text-center" to="/profile" replace>Cancel</Link>}
     </form>
   </section></main>;
 };

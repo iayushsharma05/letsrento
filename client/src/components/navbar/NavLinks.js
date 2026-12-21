@@ -38,10 +38,6 @@ export const navLinks = {
         {
             title: "My listings",
             path: "/seller/properties"
-        },
-        {
-            title: "Post listing",
-            path: "/seller/new-property"
         }
     ],
 

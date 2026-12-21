@@ -1,0 +1,21 @@
+.brand-logo {
+  display: block;
+  width: 12rem;
+  max-width: 100%;
+}
+
+.brand-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dark-mode .brand-logo {
+  background: #fff;
+  border-radius: .6rem;
+  padding: .2rem .5rem;
+}
+
+.brand-logo.brand-centered {
+  margin: 0 auto 1.5rem;
+}

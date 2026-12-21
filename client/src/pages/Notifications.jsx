@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { clearNotifications, getNotifications, markAllNotificationsRead, markNotificationRead } from "../services/propertyApi";
-import { disablePushNotifications, enablePushNotifications, getDevicePushSubscription, isPushSupported } from "../services/pushNotifications";
+import { disablePushNotifications, enablePushNotifications, restorePushNotifications, testPushSound, isPushSupported } from "../services/pushNotifications";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
+
+import { useAuth } from "../context/AuthContext";
+import { useLiveRefresh } from "../services/live";
 
 const iconByType = {
   message_received: "bi-chat-dots",
@@ -18,6 +21,8 @@ const iconByType = {
 };
 
 const Notifications = () => {
+  const { user } = useAuth();
+  const [sound, setSound] = useState(() => localStorage.getItem("letsrento:chat-sound") !== "off");
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -43,9 +48,8 @@ const Notifications = () => {
 
   useEffect(() => {
     loadNotifications();
-    const timer = window.setInterval(loadNotifications, 10000);
-    return () => window.clearInterval(timer);
   }, [loadNotifications]);
+  useLiveRefresh(loadNotifications, 10000);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +57,7 @@ const Notifications = () => {
       setPushStatus("unsupported");
       return () => { active = false; };
     }
-    getDevicePushSubscription()
+    restorePushNotifications(user.id)
       .then((subscription) => {
         if (active) setPushStatus(subscription && Notification.permission === "granted" ? "enabled" : "disabled");
       })
@@ -61,17 +65,19 @@ const Notifications = () => {
         if (active) setPushStatus("unavailable");
       });
     return () => { active = false; };
-  }, []);
+  }, [user.id]);
 
   const togglePushNotifications = async () => {
     try {
       setPushSaving(true);
       if (pushStatus === "enabled") {
-        await disablePushNotifications();
+        await disablePushNotifications(user.id);
+        window.dispatchEvent(new CustomEvent("letsrento:push-changed", { detail: false }));
         setPushStatus("disabled");
         toast.success("Push notifications disabled on this device.");
       } else {
-        await enablePushNotifications();
+        await enablePushNotifications(user.id);
+        window.dispatchEvent(new CustomEvent("letsrento:push-changed", { detail: true }));
         setPushStatus("enabled");
         toast.success("Push notifications enabled on this device.");
       }
@@ -142,11 +148,11 @@ const Notifications = () => {
   const unreadCount = notifications.filter((item) => !item.readAt).length;
 
   return (
-    <main className="dashboard-page bg-light-subtle min-vh-100">
+    <main className="dashboard-page notifications-page bg-light-subtle min-vh-100">
       <div className="container py-5" style={{ maxWidth: "850px" }}>
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
           <div>
-            <p className="text-primary text-uppercase small fw-semibold mb-1">Activity center</p>
+            <p className="eyebrow">Activity center</p>
             <h1 className="h3 fw-bold mb-0">Notifications</h1>
             <p className="text-secondary mb-0 mt-1">Messages, booking, offer and donation updates. Enable push on each device to receive alerts when LetsRento is closed.</p>
           </div>
@@ -172,6 +178,26 @@ const Notifications = () => {
           </div>
         </div>
         {pushStatus === "unsupported" && <p className="text-secondary small mb-3">Push notifications are unavailable in this browser or app configuration.</p>}
+
+        <div className="mb-4">
+          {pushStatus === "enabled" ? (
+            <>
+              <button className="btn btn-sm btn-outline-primary" onClick={() => testPushSound().catch(() => toast.error("Could not show a test alert."))}>
+                <i className="bi bi-volume-up me-1" />Test device alert
+              </button>
+              <p className="small text-secondary mt-2">Sound follows your device settings. On Android, allow sound for Chrome or LetsRento notifications.</p>
+            </>
+          ) : (
+            <label className="d-flex gap-2 align-items-center small">
+              <input type="checkbox" checked={sound} onChange={(event) => {
+                setSound(event.target.checked);
+                localStorage.setItem("letsrento:chat-sound", event.target.checked ? "on" : "off");
+              }} /> Play a chime for new messages while this tab is active
+            </label>
+          )}
+          {pushStatus === "unavailable" && <p role="alert">Could not restore alerts. Try enabling them again.</p>}
+          {window.Notification?.permission === "denied" && <p role="alert">Notifications are blocked. Allow them in Chrome’s site settings, then enable this device.</p>}
+        </div>
 
         {error && (
           <div className="alert alert-warning">{error}</div>

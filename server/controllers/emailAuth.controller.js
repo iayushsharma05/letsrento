@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const validator = require("validator");
+const { validateContact, contactFilters } = require("../validations/profile");
 const User = require("../models/User");
 const RefreshSession = require("../models/RefreshSession");
 const PendingRegistration = require("../models/PendingRegistration");
@@ -31,24 +32,10 @@ class OtpConfigurationError extends Error {
 
 const normalizeEmail = (value) => String(value || "").trim().toLowerCase();
 
-const normalizeIndianPhone = (value) => {
-  const raw = String(value || "").trim();
-  const digits = raw.replace(/\D/g, "");
-  if (raw.startsWith("+") && !digits.startsWith("91")) return null;
-  const local = digits.length === 12 && digits.startsWith("91")
-    ? digits.slice(2)
-    : digits.length === 10
-      ? digits
-      : "";
-  return /^[6-9]\d{9}$/.test(local) ? `+91${local}` : null;
-};
-
 const validateRegistration = (body) => {
   const firstName = String(body.firstName || "").trim();
   const lastName = String(body.lastName || "").trim();
-  const username = String(body.username || "").trim().toLowerCase();
   const email = normalizeEmail(body.email);
-  const phone = normalizeIndianPhone(body.phone);
   const password = String(body.password || "");
   const confirmPassword = String(body.confirmPassword || "");
 
@@ -57,13 +44,11 @@ const validateRegistration = (body) => {
     return { error: "Enter a first and last name (up to 50 characters each)." };
   }
   if (!validator.isEmail(email) || email.length > 254) return { error: "Enter a valid email address." };
-  if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
-    return { error: "Username must be 3–30 characters and use letters, numbers, dots, underscores, or hyphens." };
-  }
-  if (!phone) return { error: "Enter a valid Indian mobile number. It is saved as a profile field and is not verified." };
+  const contact = validateContact(body);
+  if (contact.error) return contact;
   if (password.length < 8 || password.length > 128) return { error: "Password must be between 8 and 128 characters." };
   if (password !== confirmPassword) return { error: "Passwords do not match." };
-  return { firstName, lastName, username, email, phone, password };
+  return { firstName, lastName, ...contact, email, password };
 };
 
 const otpErrorResponse = (res, error, operation) => {
@@ -102,18 +87,8 @@ const sendEmailOtp = async (req, res) => {
     const registration = validateRegistration(req.body || {});
     if (registration.error) return res.status(400).json({ success: false, message: registration.error });
 
-    const phoneForms = [
-      registration.phone,
-      registration.phone.slice(3),
-      registration.phone.slice(1),
-    ];
     const duplicate = await User.findOne({
-      $or: [
-        { email: registration.email },
-        { username: registration.username },
-        { phone: { $in: phoneForms } },
-        { mobile: { $in: phoneForms } },
-      ],
+      $or: [{ email: registration.email }, ...contactFilters(registration)],
     }).select("email username phone mobile");
     if (duplicate) {
       const field = duplicate.email === registration.email
@@ -388,7 +363,7 @@ const verifyEmailOtp = async (req, res) => {
     const needsProfile = !user.firstName || !user.lastName || !user.city;
     return res.json({
       success: true,
-      message: "Email verified. Your account is ready.",
+      message: "Email confirmed. Complete your profile to verify your account.",
       token: tokens.accessToken,
       user: publicUser(user),
       needsProfile,

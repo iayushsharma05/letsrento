@@ -1,32 +1,50 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
+import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, readConversation, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
+import { useLiveRefresh } from "../services/live";
+import { Avatar, nameOf, rent, chatPath, moveDate } from "./Threads";
 
-const getStoredChat = () => {
-  try {
-    return JSON.parse(sessionStorage.getItem("letsrento_active_chat") || "null");
-  } catch {
-    sessionStorage.removeItem("letsrento_active_chat");
-    return null;
-  }
+function Chat() {
+  const { state } = useLocation();
+  const [params] = useSearchParams();
+  const { user } = useAuth();
+  const propertyId = state?.propertyId || params.get("propertyId");
+  const participant = state?.participant || params.get("participant") || "";
+  if (!propertyId) return <Navigate to="/messages" replace />;
+  return <Conversation key={[user.id, propertyId, participant].join("-")} user={user} propertyId={propertyId} participant={participant} />;
+}
+
+const mergeMessages = (current, incoming) => {
+  const messages = new Map(current.map((message) => [message._id, message]));
+  incoming.forEach((message) => messages.set(message._id, message));
+  return [...messages.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a._id.localeCompare(b._id));
 };
 
-const Chat = () => {
-  const location = useLocation();
-  const [searchParams] = useSearchParams();
-  const storedChat = useMemo(getStoredChat, []);
-  const searchParticipant = searchParams.get("participant") || "";
-  const propertyId = location.state?.propertyId || searchParams.get("propertyId") || storedChat?.propertyId;
-  const { user } = useAuth();
+function dayLabel(date) {
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return "Today";
+  today.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Yesterday";
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
 
+function Conversation({ user, propertyId, participant }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [data, setData] = useState(null);
-  const [loadingChat, setLoadingChat] = useState(true);
+  const [offerError, setOfferError] = useState("");
   const [chatError, setChatError] = useState("");
   const [conversations, setConversations] = useState([]);
-  const [participant, setParticipant] = useState(location.state?.participant || searchParticipant || storedChat?.participant || "");
+  const [expanded, setExpanded] = useState(() => window.innerWidth >= 900 || searchParams.has("cashfree_order_id"));
+  const [newBelow, setNewBelow] = useState(false);
+  const scrollPane = useRef(null);
+  const atBottom = useRef(true);
+  const cursor = useRef();
+  const compose = useRef(null);
+  const [retry, setRetry] = useState(0);
   const [deal, setDeal] = useState(null);
   const [confirmedContact, setConfirmedContact] = useState(null);
   const [donation, setDonation] = useState(null);
@@ -41,7 +59,7 @@ const Chat = () => {
   const [creatingOffer, setCreatingOffer] = useState(false);
   const [dealAction, setDealAction] = useState("");
 
-  const isOwner = (user?.activeRole || user?.role) === "owner" || user?.role === "seller";
+  const isOwner = data?.property.owner === user.id;
   const isDealConfirmed = deal?.status === "confirmed";
   const canCreateOffer = !isOwner && (!deal || deal.status === "rejected");
   const dealStatus = isDealConfirmed
@@ -96,7 +114,7 @@ const Chat = () => {
     let active = true;
     setConfirmedContact(null);
     setConfirmedContactLoading(true);
-    getConfirmedDealContact(propertyId, isOwner ? participant : undefined)
+    getConfirmedDealContact(propertyId, participant || undefined)
       .then((result) => {
         if (active) setConfirmedContact(result.contact);
       })
@@ -108,117 +126,102 @@ const Chat = () => {
       });
 
     return () => { active = false; };
-  }, [isDealConfirmed, propertyId, participant, isOwner]);
-
-  const loadChatData = useCallback(async (selectedParticipant) => {
-    setLoadingChat(true);
-    setChatError("");
-    setConfirmedContact(null);
-    setData(null);
-    setDeal(null);
-    try {
-      const messagesRes = await getMessages(propertyId, selectedParticipant);
-      setData(messagesRes);
-      try {
-        const dealRes = await getDeal(propertyId, isOwner ? selectedParticipant : undefined);
-        setDeal(dealRes.deal);
-      } catch {
-        setDeal(null);
-        toast.error("Messages loaded, but offer details could not be loaded.");
-      }
-    } catch {
-      setChatError("Could not open this conversation.");
-    } finally {
-      setLoadingChat(false);
-    }
-  }, [propertyId, isOwner]);
-
-  // Orchestrates initial setup for buyers and sellers
-  useEffect(() => {
-    if (!propertyId) return;
-    const initializeChat = async () => {
-      setLoadingChat(true);
-      setData(null);
-      setDeal(null);
-      let selectedParticipant = location.state?.participant || searchParticipant || storedChat?.participant || "";
-
-      if (isOwner) {
-        try {
-          const { conversations: allConversations } = await getConversations();
-          const relevant = allConversations.filter((c) => c.propertyId === propertyId);
-          setConversations(relevant);
-
-          if (!selectedParticipant && relevant.length > 0) {
-            selectedParticipant = relevant[0].participant._id;
-          }
-        } catch {
-          toast.error("Could not load your conversations");
-        }
-      }
-
-      setParticipant(selectedParticipant);
-      loadChatData(selectedParticipant);
-    };
-
-    initializeChat();
-  }, [propertyId, isOwner, location.key, location.state, searchParticipant, storedChat, loadChatData]);
+  }, [isDealConfirmed, propertyId, participant]);
 
   useEffect(() => {
-    if (!propertyId || (isOwner && !participant)) return undefined;
     let active = true;
-    let refreshErrorShown = false;
-    const refreshMessages = async () => {
-      try {
-        const result = await getMessages(propertyId, participant);
+    setChatError("");
+    getMessages(propertyId, participant).then(async (result) => {
+      if (!active) return;
+      const owner = result.property.owner === user.id;
+      cursor.current = result.messages.at(-1)?.createdAt;
+      setData(result);
+      if (owner) {
+        const { conversations: all } = await getConversations();
         if (!active) return;
-        refreshErrorShown = false;
-        setData((current) => {
-          const messages = new Map((current?.messages || []).map((message) => [message._id, message]));
-          result.messages.forEach((message) => messages.set(message._id, message));
-          return {
-            ...result,
-            messages: [...messages.values()].sort((first, second) => new Date(first.createdAt) - new Date(second.createdAt)),
-          };
-        });
-      } catch {
-        if (active && !refreshErrorShown) {
-          toast.error("Could not refresh messages. Retrying…");
-          refreshErrorShown = true;
+        const relevant = all.filter((thread) => thread.propertyId === propertyId);
+        setConversations(relevant);
+        if (!participant && relevant.length) {
+          navigate(chatPath(propertyId, relevant[0].participant._id), { replace: true });
         }
       }
-    };
-    const timer = window.setInterval(refreshMessages, 5000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [propertyId, participant, isOwner]);
+    }).catch(() => {
+      if (active) setChatError("Could not open this conversation.");
+    });
+    return () => { active = false; };
+  }, [propertyId, participant, user.id, navigate, retry]);
 
-  useEffect(() => {
-    if (propertyId) sessionStorage.setItem("letsrento_active_chat", JSON.stringify({ propertyId, participant }));
+  const refreshDeal = useCallback(async () => {
+    try {
+      const result = await getDeal(propertyId, participant || undefined);
+      setOfferError("");
+      setDeal((previous) => previous?.updatedAt > result.deal?.updatedAt ? previous : result.deal);
+    } catch {
+      setOfferError("Could not refresh offer details.");
+    }
   }, [propertyId, participant]);
 
-  const handleParticipantChange = (event) => {
-    const nextParticipant = event.target.value;
-    setParticipant(nextParticipant);
-    loadChatData(nextParticipant);
+  useEffect(() => { refreshDeal(); }, [refreshDeal]);
+
+  const otherId = isOwner ? participant : data?.property.owner;
+  const markRead = useCallback(() => {
+    if (!otherId || document.hidden) return;
+    readConversation(propertyId, otherId).then(({ updated }) => {
+      if (updated) window.dispatchEvent(new Event("letsrento:notifications-updated"));
+    }).catch(() => {});
+  }, [propertyId, otherId]);
+
+  const latest = data?.messages.at(-1);
+  const lastId = latest?._id;
+  const sentByMe = latest?.sender === user.id;
+  useEffect(() => {
+    if (lastId) markRead();
+  }, [lastId, markRead]);
+
+  const refresh = useCallback(async (type) => {
+    if (!otherId || type === "read") return;
+    if (!["sent", "message_received"].includes(type)) refreshDeal();
+    if (type === "resume") markRead();
+    if (!["ready", "resume", "poll", "sent", "message_received"].includes(type)) return;
+    try {
+      const result = await getMessages(propertyId, otherId, cursor.current);
+      const newest = result.messages.at(-1)?.createdAt;
+      if (newest && (!cursor.current || newest > cursor.current)) cursor.current = newest;
+      if (result.messages.length) setData((previous) => ({
+        ...previous, messages: mergeMessages(previous.messages, result.messages),
+      }));
+      setChatError("");
+    } catch {
+      setChatError("Connection interrupted. Retrying…");
+    }
+  }, [propertyId, otherId, refreshDeal, markRead]);
+  useLiveRefresh(refresh, 3000);
+
+  const jumpToLatest = () => {
+    const pane = scrollPane.current;
+    if (pane) pane.scrollTop = pane.scrollHeight;
+    atBottom.current = true;
+    setNewBelow(false);
   };
+  useLayoutEffect(() => {
+    if (!lastId) return;
+    if (atBottom.current || sentByMe) jumpToLatest();
+    else setNewBelow(true);
+  }, [lastId, sentByMe]);
 
   const handleSendMessage = async (event) => {
     event.preventDefault();
-    if (!text.trim()) return;
-
+    if (!text.trim() || sending || !otherId) return;
+    setSending(true);
+    const draft = text;
+    setText("");
+    compose.current?.focus();
     try {
-      setSending(true);
-      const result = await sendMessage(propertyId, { text, recipient: participant });
-      setData((current) => ({
-        ...current,
-        messages: [...current.messages, result.message],
-      }));
-      setText("");
-      window.dispatchEvent(new Event("letsrento:notifications-updated"));
+      const result = await sendMessage(propertyId, { text: draft.trim(), recipient: otherId });
+      setData((current) => ({ ...current, messages: mergeMessages(current.messages, [result.message]) }));
       if (result.notificationWarning) toast.error(result.notificationWarning);
     } catch (error) {
+      setText((current) => current ? draft + "\n" + current : draft);
       toast.error(error.response?.data?.message || "Could not send message");
     } finally {
       setSending(false);
@@ -244,6 +247,11 @@ const Chat = () => {
       setDonationLoading(true);
       const order = await createDonationOrder(deal._id, amount);
       setDonation(order.donation || null);
+      if (order.donation?.status === "paid") {
+        window.dispatchEvent(new Event("letsrento:notifications-updated"));
+        return toast.success("Your optional donation was received.");
+      }
+      if (!order.paymentSessionId) return toast.error("This checkout expired. Please select a donation amount again.");
       const { load: loadCashfree } = await import("@cashfreepayments/cashfree-js");
       const cashfree = await loadCashfree({ mode: "sandbox" });
       if (!cashfree) throw new Error("Cashfree checkout could not be loaded. Please try again.");
@@ -288,99 +296,100 @@ const Chat = () => {
     }
   };
 
-  if (!propertyId) return <Navigate to="/messages" replace />;
-  if (!data && loadingChat) {
-    return (
-      <main className="dashboard-page">
-        <div className="container py-5">
-          <div className="skeleton skeleton-title mb-4" style={{ height: "40px", width: "300px", borderRadius: "8px" }} />
-          <SkeletonRows count={5} className="chat-skeleton-list" />
+  if (!data) return <main className="lr-space">
+    <div className="lr-inbox">
+      {chatError ? <div role="alert">{chatError}  <button className="lr-action" onClick={() => setRetry((value) => value + 1)}>Retry</button></div>
+        : <SkeletonRows count={5} />}
+    </div>
+  </main>;
+
+  const person = data.participant || conversations.find((item) => item.participant._id === participant)?.participant;
+  const quickReplies = isOwner ? ["When would you like to visit?", "What’s your preferred move-in date?"]
+    : ["Is this still available?", "Can I schedule a visit?", "Is the rent negotiable?"];
+
+  return <main className="lr-space lr-chat">
+    <div className="lr-chat-frame">
+      <header className="lr-chat-head">
+        <Link className="lr-round" to="/messages" aria-label="Back to messages"><i className="bi bi-arrow-left" /></Link>
+        <Avatar person={person} />
+        <div className="lr-copy">
+          <h1>{person ? nameOf(person) : isOwner ? "Tenant conversation" : "Property owner"}</h1>
+          <span>{data.property.title}</span>
         </div>
-      </main>
-    );
-  }
-  if (!data) {
-    return (
-      <main className="dashboard-page">
-        <div className="container py-5" role="alert">
-          <p>{chatError || "This conversation could not be loaded."}</p>
-          <button type="button" className="btn btn-primary" onClick={() => loadChatData(participant)} disabled={loadingChat}>
-            <BusyLabel busy={loadingChat} label="Retrying…">Retry</BusyLabel>
+        {isOwner && conversations.length > 1 &&
+          <select className="lr-select" aria-label="Switch tenant" value={participant} onChange={(event) => navigate(chatPath(propertyId, event.target.value))}>
+            {!conversations.some((item) => item.participant._id === participant) && <option value={participant}>Select tenant</option>}
+            {conversations.map((item) => <option key={item.participant._id} value={item.participant._id}>{nameOf(item.participant)}</option>)}
+          </select>}
+        <button className="lr-action lr-details-btn" aria-controls="lr-offer" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <i className="bi bi-file-earmark-text" />{expanded ? "Close" : isDealConfirmed ? "Deal" : "Offer"}
+        </button>
+      </header>
+      <div className={"lr-thread-layout" + (expanded ? " with-details" : "")}>
+        <section className="lr-thread">
+          <button className="lr-status" aria-expanded={expanded} aria-controls="lr-offer" onClick={() => setExpanded(!expanded)}>
+            <i className={isDealConfirmed ? "bi bi-check-circle-fill" : "bi bi-house-door"} />
+            <span>{deal ? dealStatus : isOwner ? "Rental details" : "Make a rental offer"}</span>
+            {deal?.offerAmount > 0 && <strong>{rent(deal.offerAmount)}/mo</strong>}
+            <i className={expanded ? "bi bi-chevron-up" : "bi bi-chevron-down"} />
           </button>
-        </div>
-      </main>
-    );
-  }
-
-  return (
-    <main className="dashboard-page chat-page bg-light-subtle min-vh-100">
-      <div className="container py-5" style={{ maxWidth: "900px" }}>
-        
-        {/* Header Block */}
-        <header className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
-          <div>
-            <span className="badge bg-primary-subtle text-primary text-uppercase px-3 py-1.5 rounded-pill fw-semibold mb-2 d-inline-block" style={{ fontSize: "0.75rem" }}>
-              Private Negotiation
-            </span>
-            <h1 className="h3 fw-bold text-dark m-0">{data.property.title}</h1>
-          </div>
-          
-          {isOwner && conversations.length > 1 && (
-            <div className="d-flex align-items-center gap-2">
-              <span className="text-muted small fw-medium text-nowrap">Chatting with:</span>
-              <select 
-                className="form-select border-0 shadow-sm rounded-3 px-3 py-2 fw-medium" 
-                style={{ minWidth: "180px", fontSize: "0.9rem", backgroundColor: "#fff" }}
-                value={participant} 
-                onChange={handleParticipantChange}
-                disabled={loadingChat}
-              >
-                {conversations.map((item) => (
-                  <option key={item.participant._id} value={item.participant._id}>
-                    {item.participant.firstName} {item.participant.lastName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </header>
-
-        {/* Premium Integrated Chat & Action Card */}
-        <div className="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
-          
-          <section className={`p-4 border-bottom ${isDealConfirmed ? "bg-success-subtle" : "bg-primary-subtle"}`}>
-            <div className="d-flex flex-column flex-md-row justify-content-between gap-3">
-              <div>
-                <span className="text-uppercase small fw-semibold text-secondary">Rental offer</span>
-                <h2 className="h5 fw-bold mt-1 mb-1">{dealStatus}</h2>
-                <p className="small text-secondary mb-0">
-                  {isDealConfirmed
-                    ? "The renter confirmed the offer. This listing is no longer available."
-                    : deal?.status === "accepted"
-                      ? isOwner ? "Waiting for the renter to confirm the deal." : "Review the accepted terms, then confirm to finalize."
-                      : deal?.status === "rejected"
-                        ? isOwner ? "The renter can discuss a new amount and send another offer." : "You can discuss another amount and send a new offer."
-                        : deal?.status === "pending"
-                          ? isOwner ? "Review the renter's offer and accept or decline it." : "The owner will review your offer. You can continue chatting meanwhile."
-                          : isOwner ? "A renter can submit an offer after reviewing the property." : "Create an offer when you are ready. The owner will review it before any deal is confirmed."}
-                </p>
-                {!isDealConfirmed && <p className="small text-secondary mt-2 mb-0">Contact numbers are shared only after both parties confirm the deal.</p>}
-              </div>
-
-              {deal?.offerAmount && (
-                <div className="d-flex flex-wrap gap-2 align-items-start">
-                  <span className="badge text-bg-white border fs-6 px-3 py-2">
-                    ₹{Number(deal.offerAmount).toLocaleString("en-IN")}
-                  </span>
-                  {deal.moveInDate && (
-                    <span className="badge text-bg-white border px-3 py-2">
-                      Move-in {new Date(deal.moveInDate).toLocaleDateString()}
-                    </span>
-                  )}
+          {chatError && <small role="alert" className="p-2">{chatError}</small>}
+          <div className="lr-log" ref={scrollPane} role="log" aria-label="Messages" onScroll={(event) => {
+            const pane = event.currentTarget;
+            atBottom.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 70;
+            if (atBottom.current) setNewBelow(false);
+          }}>
+            {!data.messages.length && <div className="lr-empty">
+              <i className="bi bi-chat-heart" />
+              <h2>{otherId ? "Start the conversation" : "No enquiries yet"}</h2>
+              <p>{otherId ? "Discuss the rent, a visit or your move-in date." : "You can reply once a tenant contacts you."}</p>
+              {otherId && <div className="lr-replies">{quickReplies.map((suggestion) =>
+                <button key={suggestion} onClick={() => { setText(suggestion); compose.current?.focus(); }}>{suggestion}</button>)}</div>}
+            </div>}
+            {data.messages.map((message, index) => {
+              const mine = (message.sender?._id || message.sender) === user.id;
+              const date = new Date(message.createdAt);
+              const prev = data.messages[index - 1];
+              const newDay = !prev || date.toDateString() !== new Date(prev.createdAt).toDateString();
+              return <div key={message._id} className={"lr-message" + (mine ? " mine" : "")}>
+                {newDay && <div className="lr-day">{dayLabel(date)}</div>}
+                <div className="lr-bubble">
+                  <span>{message.text}</span>
+                  <time dateTime={message.createdAt}>{date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{mine && <i className="bi bi-check2" aria-label="Sent" />}</time>
                 </div>
-              )}
+              </div>;
+            })}
+          </div>
+          {newBelow && <button onClick={jumpToLatest} className="lr-latest">New messages <i className="bi bi-arrow-down" /></button>}
+          <form className="lr-compose" onSubmit={handleSendMessage}>
+            <textarea ref={compose} rows={1} aria-label="Message" placeholder="Write a message…" maxLength={1000} disabled={!otherId}
+              value={text} onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia("(pointer: coarse)").matches) {
+                  event.preventDefault();
+                  event.currentTarget.form.requestSubmit();
+                }
+              }} />
+            <button type="submit" disabled={!text.trim() || sending || !otherId} aria-label="Send message">
+              <i className={sending ? "spinner-border spinner-border-sm" : "bi bi-send-fill"} />
+            </button>
+          </form>
+        </section>
+        <aside id="lr-offer" className="lr-offer" hidden={!expanded}>
+          <div className="lr-offer-header">
+            {data.property.image && <img alt="" src={data.property.image} />}
+            <div className="lr-copy">
+              <strong>{data.property.title}</strong>
+              {!isOwner && <Link to={"/properties/" + propertyId}>View listing <i className="bi bi-arrow-up-right" /></Link>}
             </div>
-
+            <button className="lr-round" aria-label="Close rental details" onClick={() => setExpanded(false)}><i className="bi bi-x-lg" /></button>
+          </div>
+          <section>
+            {offerError && <p role="alert">{offerError} <button type="button" className="text-decoration-underline" onClick={refreshDeal}>Retry</button></p>}
+            <h2>{dealStatus}</h2>
+            {deal?.offerAmount > 0 && <strong>{rent(deal.offerAmount)} / month</strong>}
+            {deal?.moveInDate && <p className="small mb-1">Move-in · {moveDate(deal.moveInDate)}</p>}
+            {!isDealConfirmed && <p className="small mt-2">Contact numbers unlock when both sides confirm the deal.</p>}
             {deal?.offerNote && (
               <p className="small bg-white rounded-3 p-3 mt-3 mb-0">{deal.offerNote}</p>
             )}
@@ -429,15 +438,15 @@ const Chat = () => {
 
             {canCreateOffer && (
               <form className="row g-2 mt-2" onSubmit={handleCreateOffer}>
-                <div className="col-12 col-sm-4">
+                <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-amount">Monthly rent offer (₹)</label>
                   <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} required />
                 </div>
-                <div className="col-12 col-sm-4">
+                <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-move-in">Preferred move-in date</label>
                   <input id="offer-move-in" type="date" className="form-control" value={moveInDate} onChange={(event) => setMoveInDate(event.target.value)} />
                 </div>
-                <div className="col-12 col-sm-4">
+                <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-note">Note (optional)</label>
                   <input id="offer-note" type="text" maxLength="500" className="form-control" value={offerNote} onChange={(event) => setOfferNote(event.target.value)} placeholder="Add a short note" />
                 </div>
@@ -467,100 +476,10 @@ const Chat = () => {
             )}
           </section>
 
-          {/* 2. Messages Canvas */}
-          <div className="chat-messages p-4 bg-light-subtle d-flex flex-column gap-3 overflow-y-auto" style={{ height: "450px" }}>
-            {data.messages.length ? (
-              data.messages.map((message) => {
-                const isMine = message.sender._id === user.id;
-                // Safely extract delivery/seen receipts state
-                const isSeen = message.seen || message.isRead || false;
-
-                return (
-                  <div 
-                    key={message._id} 
-                    className={`d-flex flex-column ${isMine ? "align-items-end" : "align-items-start"}`}
-                  >
-                    {/* Modern Clean Chat Bubbles */}
-                    <div 
-                      className={`px-3.5 py-2.5 rounded-4 max-w-md ${
-                        isMine 
-                          ? "bg-primary text-white bg-gradient rounded-tr-none" 
-                          : "bg-white text-dark shadow-sm border border-light-subtle rounded-tl-none"
-                      }`}
-                      style={{ maxWidth: "75%", fontSize: "0.95rem" }}
-                    >
-                      {!isMine && (
-                        <span className="d-block small text-primary fw-bold mb-1" style={{ fontSize: "0.75rem" }}>
-                          {message.sender.firstName}
-                        </span>
-                      )}
-                      <p className="m-0 leading-normal" style={{ whiteSpace: "pre-wrap" }}>
-                        {message.text}
-                      </p>
-                    </div>
-
-                    {/* Metadata & Receipt Status Panel */}
-                    <div className="d-flex align-items-center gap-1.5 mt-1 px-1">
-                      <span className="text-muted" style={{ fontSize: "0.7rem" }}>
-                        {new Date(message.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                      
-                      {/* WhatsApp styled status tick icons */}
-                      {isMine && (
-                        <span style={{ fontSize: "1rem", lineHeight: 1 }}>
-                          {isSeen ? (
-                            <i className="bi bi-check-all text-info" title="Read/Seen" />
-                          ) : (
-                            <i className="bi bi-check text-muted" title="Delivered" />
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="my-auto text-center py-5">
-                <div className="text-muted opacity-40 mb-3">
-                  <i className="bi bi-chat-left-heart fs-1" />
-                </div>
-                <p className="fw-semibold text-secondary m-0">No Messages Yet</p>
-                <p className="small text-muted">Send an instant inquiry to establish negotiations.</p>
-              </div>
-            )}
-          </div>
-
-          {/* 3. Input Dashboard Footer */}
-          <div className="p-3 bg-white border-top">
-            <form className="input-group" onSubmit={handleSendMessage}>
-              <input
-                className="form-control border-light-subtle bg-light-subtle rounded-start-3 px-3"
-                style={{ fontSize: "0.95rem" }}
-                value={text}
-                disabled={isDealConfirmed}
-                onChange={(event) => setText(event.target.value)}
-                maxLength="1000"
-                placeholder={isDealConfirmed ? "This negotiation has concluded." : "Type your message here..."}
-              />
-              <button 
-                className="btn btn-primary px-4 rounded-end-3 d-flex align-items-center justify-content-center" 
-                type="submit"
-                disabled={sending || isDealConfirmed || !text.trim()} 
-                aria-label="Send message"
-              >
-                {sending ? (
-                  <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" />
-                ) : (
-                  <i className="bi bi-send-fill" />
-                )}
-              </button>
-            </form>
-          </div>
-
-        </div>
+        </aside>
       </div>
-    </main>
-  );
-};
+    </div>
+  </main>;
+}
 
 export default Chat;

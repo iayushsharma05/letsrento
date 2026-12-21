@@ -1,3 +1,4 @@
+import BrandLogo from "../../components/BrandLogo";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
@@ -60,9 +61,9 @@ const Login = () => {
     }
   };
 
-  return <main className="auth-page"><div className="auth-orb auth-orb--left" /><div className="auth-orb auth-orb--right" />
+  return <main className="auth-page">
     <section className="login-card" aria-labelledby="login-heading">
-      <Link className="auth-brand" to="/"><i className="bi bi-buildings-fill" /> LetsRento</Link>
+      <Link className="auth-brand" to="/"><BrandLogo /></Link>
       <div className="login-heading"><p className="eyebrow">Welcome back</p><h1 id="login-heading">Log in to your account</h1><p>Use your email or username and password.</p></div>
       <form className="signup-form" onSubmit={handleSubmit(onSubmit)} noValidate>
         <div className="form-field"><label className="auth-label" htmlFor="identifier">Email or username</label><div className="input-with-icon"><i className="bi bi-person" /><input id="identifier" type="text" className={`form-control auth-input${errors.identifier ? " is-invalid" : ""}`} placeholder="you@example.com or username" autoComplete="username" {...register("identifier", { required: "Email or username is required" })} /></div>{errors.identifier && <p className="field-error">{errors.identifier.message}</p>}</div>

@@ -1,3 +1,4 @@
+import BrandLogo from "../../components/BrandLogo";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -102,7 +103,7 @@ const ForgotPassword = () => {
   return (
     <main className="auth-page">
       <section className="login-card">
-        <Link className="auth-brand" to="/"><i className="bi bi-buildings-fill" /> LetsRento</Link>
+        <Link className="auth-brand" to="/"><BrandLogo /></Link>
         <div className="login-heading">
           <p className="eyebrow">Account recovery</p>
           <h1>{stage === "password" ? "Set a new password" : stage === "otp" ? "Verify your email" : "Forgot your password?"}</h1>

@@ -28,23 +28,25 @@ const createOtpEmail = ({ otp, purpose }) => {
   const htmlContent = `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-  <body style="margin:0;background:#f4f6fb;font-family:Arial,Helvetica,sans-serif;color:#1d2738">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f6fb;padding:32px 12px">
+  <body style="margin:0;background:#f4f9f9;font-family:Arial,Helvetica,sans-serif;color:#102941">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f9f9;padding:32px 12px">
       <tr><td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#fff;border-radius:18px;overflow:hidden">
-          <tr><td style="background:#183b72;padding:26px 32px;color:#fff;font-size:23px;font-weight:700">LetsRento</td></tr>
-          <tr><td style="padding:34px 32px 22px">
-            <p style="margin:0 0 10px;color:#4269a5;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase">Account security</p>
-            <h1 style="margin:0 0 14px;font-size:25px;line-height:1.3">${heading}</h1>
-            <p style="margin:0 0 26px;color:#596579;font-size:15px;line-height:1.6">${message}</p>
-            <div style="background:#f2f6fc;border:1px solid #e0e8f4;border-radius:12px;padding:20px;text-align:center">
-              <span style="display:block;color:#596579;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">Your verification code</span>
-              <strong style="display:block;margin-top:8px;color:#183b72;font-size:36px;letter-spacing:10px">${safeOtp}</strong>
-            </div>
-            <p style="margin:22px 0 8px;color:#596579;font-size:14px;line-height:1.6">This code expires in <strong>5 minutes</strong>. For your security, do not share it with anyone.</p>
-            <p style="margin:0;color:#778196;font-size:13px;line-height:1.6">If you did not request this code, you can safely ignore this email. Your account will not be changed.</p>
+          <tr><td style="background:#ffffff;padding:24px 32px;border-bottom:1px solid #d8e6e8;color:#102941;font-size:23px;font-weight:700">
+            <img src="https://letsrento.vercel.app/LetsRento.png" alt="LetsRento" width="184" height="45" style="display:block;border:0;max-width:100%;height:auto">
           </td></tr>
-          <tr><td style="border-top:1px solid #edf0f5;padding:20px 32px;color:#778196;font-size:12px;line-height:1.6">LetsRento · Find a place to call home.<br>This is an automated security email; please do not reply.</td></tr>
+          <tr><td style="padding:34px 32px 22px">
+            <p style="margin:0 0 10px;color:#006f65;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase">Account security</p>
+            <h1 style="margin:0 0 14px;font-size:25px;line-height:1.3">${heading}</h1>
+            <p style="margin:0 0 26px;color:#344f60;font-size:15px;line-height:1.6">${message}</p>
+            <div style="background:#def6f1;border:1px solid #9ddbd0;border-radius:12px;padding:20px;text-align:center">
+              <span style="display:block;color:#344f60;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase">Your verification code</span>
+              <strong style="display:block;margin-top:8px;color:#00544d;font-size:36px;letter-spacing:10px">${safeOtp}</strong>
+            </div>
+            <p style="margin:22px 0 8px;color:#344f60;font-size:14px;line-height:1.6">This code expires in <strong>5 minutes</strong>. For your security, do not share it with anyone.</p>
+            <p style="margin:0;color:#526b78;font-size:13px;line-height:1.6">If you did not request this code, you can safely ignore this email. Your account will not be changed.</p>
+          </td></tr>
+          <tr><td style="border-top:1px solid #d8e6e8;padding:20px 32px;color:#526b78;font-size:12px;line-height:1.6">LetsRento · Find a place to call home.<br>This is an automated security email; please do not reply.</td></tr>
         </table>
       </td></tr>
     </table>
