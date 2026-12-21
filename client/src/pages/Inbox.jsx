@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getConversations, getMyOrders } from "../services/propertyApi";
+import { SkeletonRows } from "../components/LoadingStates";
 
 const Inbox = () => {
   const [data, setData] = useState(null);
@@ -27,7 +28,10 @@ const Inbox = () => {
         <div className="container py-5">
           <p className="eyebrow">Your conversations</p>
           <h1>My chats</h1>
-          <div className="skeleton skeleton-chat" />
+          <h2 className="h5 mt-4">Chats</h2>
+          <SkeletonRows count={3} />
+          <h2 className="h5 mt-4">Accepted orders</h2>
+          <SkeletonRows count={2} />
         </div>
       </main>
     );

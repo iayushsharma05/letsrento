@@ -16,6 +16,7 @@ const SignupForm = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [emailChallenge, setEmailChallenge] = useState(null);
   const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
   const [verificationError, setVerificationError] = useState("");
   const {
     register,
@@ -75,6 +76,7 @@ const SignupForm = () => {
 
   const resendRegistrationEmail = async () => {
     try {
+      setResendingEmail(true);
       setVerificationError("");
       const response = await resendEmailOtp(emailChallenge.challengeToken);
       toast.success(response.message);
@@ -84,6 +86,8 @@ const SignupForm = () => {
       setVerificationError(message);
       toast.error(message);
       return false;
+    } finally {
+      setResendingEmail(false);
     }
   };
 
@@ -184,6 +188,7 @@ const SignupForm = () => {
         email={emailChallenge.email}
         resendAfterSeconds={emailChallenge.resendAfterSeconds}
         loading={verifyingEmail}
+        resending={resendingEmail}
         errorMessage={verificationError}
         onVerify={verifyRegistrationEmail}
         onResend={resendRegistrationEmail}

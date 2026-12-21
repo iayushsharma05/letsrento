@@ -4,11 +4,13 @@ import { useNavigate } from "react-router-dom";
 import { updateProfile } from "../services/authApi";
 import { useAuth } from "../context/AuthContext";
 import { LOCATION_STORAGE_KEY } from "../services/location";
+import { BusyLabel } from "../components/LoadingStates";
 
 const CompleteProfile = () => {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
+  const [detectingLocation, setDetectingLocation] = useState(false);
   const [form, setForm] = useState({ firstName: user?.firstName || "", lastName: user?.lastName || "", email: user?.email || "", gender: user?.gender || "", city: user?.city || "" });
   const [locationStatus, setLocationStatus] = useState("We can use your location to set your city and show homes nearby.");
   const locationRequested = useRef(false);
@@ -19,6 +21,7 @@ const CompleteProfile = () => {
       setLocationStatus("Location is unavailable in this browser. Enter your city manually.");
       return;
     }
+    setDetectingLocation(true);
     setLocationStatus("Requesting location permission…");
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
       const currentLocation = { lat: coords.latitude, lng: coords.longitude };
@@ -37,8 +40,11 @@ const CompleteProfile = () => {
           : "Location detected. Enter your city manually if it is not shown.");
       } catch {
         setLocationStatus("Location was saved for nearby searches, but city lookup failed. Enter your city manually.");
+      } finally {
+        setDetectingLocation(false);
       }
     }, (error) => {
+      setDetectingLocation(false);
       const denied = error.code === error.PERMISSION_DENIED;
       setLocationStatus(denied
         ? "Location permission was denied. You can enter your city manually or allow location access."
@@ -84,9 +90,9 @@ const CompleteProfile = () => {
       <div className="form-field"><label className="auth-label" htmlFor="email">Email address</label><input id="email" name="email" type="email" className="form-control auth-input" value={form.email} onChange={change} /></div>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="gender">Gender</label><select id="gender" name="gender" className="form-control auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option><option>Prefer not to say</option></select></div>
-        <div className="form-field"><label className="auth-label" htmlFor="city">Current city</label><input id="city" name="city" className="form-control auth-input" value={form.city} onChange={change} required /><small className="form-text">{locationStatus} Location lookup by OpenStreetMap.</small><button type="button" className="btn btn-link p-0 mt-2" onClick={detectLocation}><i className="bi bi-geo-alt me-1" />Use my current location</button></div>
+        <div className="form-field"><label className="auth-label" htmlFor="city">Current city</label><input id="city" name="city" className="form-control auth-input" value={form.city} onChange={change} required /><small className="form-text">{locationStatus} Location lookup by OpenStreetMap.</small><button type="button" className="btn btn-link p-0 mt-2" onClick={detectLocation} disabled={detectingLocation || saving}><BusyLabel busy={detectingLocation} label="Detecting location…"><i className="bi bi-geo-alt me-1" />Use my current location</BusyLabel></button></div>
       </div>
-      <button className="signup-btn" disabled={saving} type="submit">{saving ? "Saving..." : <>Continue <i className="bi bi-arrow-right" /></>}</button>
+      <button className="signup-btn" disabled={saving} type="submit"><BusyLabel busy={saving} label="Saving profile…">Continue <i className="bi bi-arrow-right" /></BusyLabel></button>
     </form>
   </section></main>;
 };

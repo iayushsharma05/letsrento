@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getProperty } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
+import { SkeletonRows } from "../components/LoadingStates";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
@@ -14,9 +15,13 @@ const PropertyDetails = () => {
   const { user } = useAuth();
 
   useEffect(() => {
+    let active = true;
+    setProperty(null);
+    setError("");
     getProperty(propertyId)
-      .then(({ property: listing }) => setProperty(listing))
-      .catch(() => setError("This property could not be found."));
+      .then(({ property: listing }) => { if (active) setProperty(listing); })
+      .catch(() => { if (active) setError("This property could not be found."); });
+    return () => { active = false; };
   }, [propertyId]);
 
   useEffect(() => {
@@ -31,7 +36,23 @@ const PropertyDetails = () => {
   }, [viewerIndex, property?.images?.length]);
 
   if (error) return <main className="dashboard-page"><div className="container py-5"><h1>Listing unavailable</h1><p>{error}</p><Link to="/properties">Browse properties</Link></div></main>;
-  if (!property) return <main className="dashboard-page"><div className="container py-5"><div className="skeleton skeleton-title" /><div className="skeleton skeleton-chat" /></div></main>;
+  if (!property) return (
+    <main className="dashboard-page">
+      <div className="container py-5 property-detail-skeleton" role="status" aria-busy="true">
+        <span className="visually-hidden">Loading property details…</span>
+        <div className="ui-skeleton loading-skeleton-line loading-skeleton-line--wide mb-4" />
+        <div className="row g-4">
+          <div className="col-lg-8">
+            <div className="ui-skeleton property-detail-skeleton__image mb-4" />
+            <SkeletonRows count={4} />
+          </div>
+          <div className="col-lg-4">
+            <SkeletonRows count={3} />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
 
   const contactPath = user ? "/messages/chat" : `/login?redirect=/properties/${propertyId}`;
   const ownerName = [property.owner?.firstName, property.owner?.lastName].filter(Boolean).join(" ");
@@ -134,7 +155,7 @@ const PropertyDetails = () => {
                 <a className="map-open-link" href={mapLink} target="_blank" rel="noreferrer">Open in Maps <i className="bi bi-box-arrow-up-right ms-1" /></a>
               </div>
               {hasCoordinates ? (
-                <Suspense fallback={<div className="property-map-frame map-empty">Loading map…</div>}>
+                <Suspense fallback={<div className="property-map-frame map-empty ui-skeleton" aria-label="Loading map" />}>
                   <PropertyMap latitude={latitude} longitude={longitude} height={300} zoom={17} />
                 </Suspense>
               ) : (

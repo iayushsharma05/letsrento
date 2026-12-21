@@ -4,7 +4,7 @@ LetsRento is a React/Vite rental marketplace backed by an Express API and MongoD
 
 ## Run locally
 
-1. Copy `server/.env.example` to `server/.env` and configure MongoDB, JWT secrets, and a verified Brevo sender.
+1. Copy `server/.env.example` to `server/.env` and configure MongoDB, JWT secrets, and a verified Brevo sender. For donations, add your Cashfree sandbox App ID and Secret Key, keep `CASHFREE_ENV=sandbox`, and set `CLIENT_URL` to the frontend origin.
 2. Copy `client/.env.example` to `client/.env.local`.
 3. Install dependencies and start the API and frontend in separate terminals:
 
@@ -39,8 +39,9 @@ The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `h
 1. Import the repository root in Vercel; its configuration defines install, build, output, and rewrites. Set `VITE_GOOGLE_CLIENT_ID` if Google login is enabled.
 2. Deploy the backend to Render using `render.yaml`. Set `MONGO_URI`, distinct long random `JWT_SECRET` and `JWT_REFRESH_SECRET` values, `GOOGLE_CLIENT_ID`, the four Brevo values above, and the existing Cloudinary, VAPID, and Cashfree settings as needed.
 3. Set `CLIENT_URL` to the exact comma-separated frontend origins, including `https://letsrento.vercel.app` and `http://localhost:5173` for local development.
-4. Configure the Google OAuth client with the frontend origins and verify MongoDB network access from Render.
-5. After deployment, check `https://letsrento-backend.onrender.com/api/health`.
+4. For donations, use Cashfree sandbox credentials and set `CASHFREE_ENV=sandbox`; restart the backend after changing environment variables.
+5. Configure the Google OAuth client with the frontend origins and verify MongoDB network access from Render.
+6. After deployment, check `https://letsrento-backend.onrender.com/api/health`.
 
 ## Production checks
 

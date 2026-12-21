@@ -7,6 +7,7 @@ import {
   resetPassword,
   verifyPasswordResetOtp,
 } from "../../services/authApi";
+import { BusyLabel } from "../../components/LoadingStates";
 import "../auth.css";
 
 const ForgotPassword = () => {
@@ -18,7 +19,8 @@ const ForgotPassword = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [secondsRemaining, setSecondsRemaining] = useState(60);
-  const [loading, setLoading] = useState(false);
+  const [loadingAction, setLoadingAction] = useState("");
+  const loading = Boolean(loadingAction);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -32,7 +34,7 @@ const ForgotPassword = () => {
   const requestCode = async (event) => {
     event.preventDefault();
     try {
-      setLoading(true);
+      setLoadingAction("request");
       const result = await requestPasswordOtp(email);
       setChallengeToken(result.challengeToken);
       setStage("otp");
@@ -41,13 +43,13 @@ const ForgotPassword = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "Unable to request a password reset code.");
     } finally {
-      setLoading(false);
+      setLoadingAction("");
     }
   };
 
   const resendCode = async () => {
     try {
-      setLoading(true);
+      setLoadingAction("resend");
       const result = await resendEmailOtp(challengeToken, "password_reset");
       setOtp("");
       setSecondsRemaining(result.resendAfterSeconds || 60);
@@ -55,14 +57,14 @@ const ForgotPassword = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "Unable to resend the code.");
     } finally {
-      setLoading(false);
+      setLoadingAction("");
     }
   };
 
   const verifyCode = async (event) => {
     event.preventDefault();
     try {
-      setLoading(true);
+      setLoadingAction("verify");
       const result = await verifyPasswordResetOtp(challengeToken, otp);
       setResetToken(result.resetToken);
       setStage("password");
@@ -70,14 +72,14 @@ const ForgotPassword = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "That code is invalid or has expired.");
     } finally {
-      setLoading(false);
+      setLoadingAction("");
     }
   };
 
   const updatePassword = async (event) => {
     event.preventDefault();
     try {
-      setLoading(true);
+      setLoadingAction("reset");
       const result = await resetPassword({ resetToken, password, confirmPassword });
       localStorage.removeItem("letsrento_token");
       localStorage.removeItem("letsrento_user");
@@ -87,7 +89,7 @@ const ForgotPassword = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "Unable to reset your password.");
     } finally {
-      setLoading(false);
+      setLoadingAction("");
     }
   };
 
@@ -130,7 +132,7 @@ const ForgotPassword = () => {
               </div>
             </div>
             <button className="signup-btn" disabled={loading}>
-              {loading ? "Sending code…" : "Send verification code"}
+              <BusyLabel busy={loadingAction === "request"} label="Sending code…">Send verification code</BusyLabel>
             </button>
           </form>
         )}
@@ -153,11 +155,11 @@ const ForgotPassword = () => {
               />
             </div>
             <button className="signup-btn" disabled={loading || otp.length !== 6}>
-              {loading ? "Verifying…" : "Verify code"}
+              <BusyLabel busy={loadingAction === "verify"} label="Verifying code…">Verify code</BusyLabel>
             </button>
             {secondsRemaining > 0
               ? <p className="email-otp-resend">Resend code in <strong>00:{String(secondsRemaining).padStart(2, "0")}</strong></p>
-              : <button type="button" className="auth-link-button" onClick={resendCode} disabled={loading}>Resend code</button>}
+              : <button type="button" className="auth-link-button" onClick={resendCode} disabled={loading}><BusyLabel busy={loadingAction === "resend"} label="Resending…">Resend code</BusyLabel></button>}
             <button type="button" className="auth-link-button" onClick={changeEmail} disabled={loading}>Change email address</button>
           </form>
         )}
@@ -195,7 +197,7 @@ const ForgotPassword = () => {
               />
             </div>
             <button className="signup-btn" disabled={loading}>
-              {loading ? "Updating password…" : "Update password"}
+              <BusyLabel busy={loadingAction === "reset"} label="Updating password…">Update password</BusyLabel>
             </button>
           </form>
         )}

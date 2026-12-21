@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { clearNotifications, getNotifications, markAllNotificationsRead, markNotificationRead } from "../services/propertyApi";
 import { disablePushNotifications, enablePushNotifications, getDevicePushSubscription, isPushSupported } from "../services/pushNotifications";
+import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 
 const iconByType = {
   message_received: "bi-chat-dots",
@@ -25,6 +26,7 @@ const Notifications = () => {
   const [error, setError] = useState("");
   const [pushStatus, setPushStatus] = useState("checking");
   const [pushSaving, setPushSaving] = useState(false);
+  const [openingNotificationId, setOpeningNotificationId] = useState("");
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -81,6 +83,7 @@ const Notifications = () => {
   };
 
   const openNotification = async (notification) => {
+    setOpeningNotificationId(notification._id);
     try {
       if (!notification.readAt) {
         await markNotificationRead(notification._id);
@@ -91,6 +94,8 @@ const Notifications = () => {
       }
     } catch {
       toast.error("Could not update notification status.");
+    } finally {
+      setOpeningNotificationId("");
     }
 
     if (notification.type === "donation_received") {
@@ -149,17 +154,19 @@ const Notifications = () => {
             {isPushSupported() && (
               <button type="button" className="btn btn-outline-primary" disabled={pushSaving || pushStatus === "checking"} onClick={togglePushNotifications}>
                 <i className={`bi ${pushStatus === "enabled" ? "bi-bell-slash" : "bi-bell"} me-1`} />
-                {pushSaving ? "Updating…" : pushStatus === "enabled" ? "Disable on this device" : "Enable on this device"}
+                <BusyLabel busy={pushSaving || pushStatus === "checking"} label={pushSaving ? "Updating…" : "Checking…"}>
+                  {pushStatus === "enabled" ? "Disable on this device" : "Enable on this device"}
+                </BusyLabel>
               </button>
             )}
             {unreadCount > 0 && (
               <button type="button" className="btn btn-outline-primary" disabled={saving} onClick={handleMarkAllRead}>
-                Mark all as read
+                <BusyLabel busy={saving} label="Marking as read…">Mark all as read</BusyLabel>
               </button>
             )}
             {notifications.length > 0 && (
               <button type="button" className="btn btn-outline-danger" disabled={clearing} onClick={handleClearNotifications}>
-                {clearing ? "Clearing…" : "Clear notifications"}
+                <BusyLabel busy={clearing} label="Clearing…">Clear notifications</BusyLabel>
               </button>
             )}
           </div>
@@ -171,7 +178,7 @@ const Notifications = () => {
         )}
 
         {loading ? (
-          <div className="card border-0 shadow-sm rounded-4 p-5 text-center text-secondary">Loading notifications...</div>
+          <SkeletonRows count={5} className="notification-skeleton-list" />
         ) : notifications.length ? (
           <div className="card border-0 shadow-sm rounded-4 overflow-hidden">
             <ul className="list-group list-group-flush">
@@ -181,6 +188,8 @@ const Notifications = () => {
                     type="button"
                     className={`w-100 border-0 text-start p-3 p-md-4 d-flex gap-3 align-items-start ${notification.readAt ? "bg-white" : "bg-primary-subtle"}`}
                     onClick={() => openNotification(notification)}
+                    disabled={openingNotificationId === notification._id}
+                    aria-busy={openingNotificationId === notification._id}
                   >
                     <span className="rounded-circle bg-white shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: 44, height: 44 }}>
                       <i className={`bi ${iconByType[notification.type] || "bi-bell"} text-primary fs-5`} />
@@ -188,7 +197,9 @@ const Notifications = () => {
                     <span className="flex-grow-1">
                       <span className="d-flex justify-content-between gap-2">
                         <strong className="text-dark">{notification.text}</strong>
-                        {!notification.readAt && <span className="badge text-bg-primary align-self-start">New</span>}
+                        {openingNotificationId === notification._id
+                          ? <BusyLabel busy label="Opening…" />
+                          : !notification.readAt && <span className="badge text-bg-primary align-self-start">New</span>}
                       </span>
                       <span className="d-block text-secondary small mt-1">
                         {notification.property?.title || "Rental listing"} · {new Date(notification.createdAt).toLocaleString()}

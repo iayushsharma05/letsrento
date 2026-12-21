@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getProperties } from "../services/propertyApi";
 import { getSavedLocation, LOCATION_STORAGE_KEY } from "../services/location";
+import { BusyLabel } from "../components/LoadingStates";
 
 const propertyTypes = ["Any", "Home", "PG", "Flat"];
 const configurations = ["Any BHK", "1RK", "1BHK", "2BHK", "3BHK", "4BHK"];
@@ -14,6 +15,8 @@ export const BrowseProperties = () => {
   const [status, setStatus] = useState("Find a place to call home");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [loadingAction, setLoadingAction] = useState("");
   const [hasMore, setHasMore] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [propertyType, setPropertyType] = useState("Any");
@@ -24,9 +27,12 @@ export const BrowseProperties = () => {
   const pageRef = useRef(1);
   const sentinelRef = useRef(null);
 
-  const load = useCallback(async (page, filters = filtersRef.current) => {
+  const load = useCallback(async (page, filters = filtersRef.current, action = "") => {
     try {
-      if (page === 1) setLoading(true);
+      if (page === 1) {
+        setLoading(true);
+        setLoadingAction(action);
+      }
       else setLoadingMore(true);
       const result = await getProperties({ ...filters, page, limit: 12 });
       setProperties((items) => page === 1 ? result.properties : [...items, ...result.properties]);
@@ -37,6 +43,7 @@ export const BrowseProperties = () => {
     } finally {
       setLoading(false);
       setLoadingMore(false);
+      setLoadingAction("");
     }
   }, []);
 
@@ -74,7 +81,7 @@ export const BrowseProperties = () => {
     };
     filtersRef.current = filters;
     setStatus(isPropertyId ? `Property ID: ${search.toUpperCase()}` : search ? `Homes matching “${search}”` : "Available rental homes");
-    load(1, filters);
+    load(1, filters, "search");
   };
 
   const useCurrentLocation = () => {
@@ -86,6 +93,7 @@ export const BrowseProperties = () => {
       toast.error("Location access is not available in this browser.");
       return;
     }
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         const filters = {
@@ -101,9 +109,12 @@ export const BrowseProperties = () => {
         setSearchValue("");
         filtersRef.current = filters;
         setStatus(`Homes within ${nearbyRadiusKm} km of your current location`);
-        load(1, filters);
+        load(1, filters, "nearby").finally(() => setLocating(false));
       },
-      () => toast.error("Could not get your location. Check your browser location permissions."),
+      () => {
+        setLocating(false);
+        toast.error("Could not get your location. Check your browser location permissions.");
+      },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
     );
   };
@@ -117,7 +128,7 @@ export const BrowseProperties = () => {
     setMaxRent("");
     filtersRef.current = {};
     setStatus("Available rental homes");
-    load(1, {});
+    load(1, {}, "reset");
   };
 
   const cards = (count) => Array.from({ length: count }, (_, index) => (
@@ -138,8 +149,8 @@ export const BrowseProperties = () => {
             <i className="bi bi-search" />
             <input value={searchValue} onChange={(event) => setSearchValue(event.target.value)} placeholder="Search location, locality or Property ID (LR-…)" />
           </label>
-          <button className="btn btn-outline-secondary near-me-btn" type="button" onClick={useCurrentLocation}><i className="bi bi-crosshair me-1" /> Near me</button>
-          <button className="btn btn-primary property-search-submit" type="submit"><i className="bi bi-search me-1" /> Search homes</button>
+          <button className="btn btn-outline-secondary near-me-btn" type="button" onClick={useCurrentLocation} disabled={locating || loading}><BusyLabel busy={locating} label="Finding you…"><i className="bi bi-crosshair me-1" /> Near me</BusyLabel></button>
+          <button className="btn btn-primary property-search-submit" type="submit" disabled={loading}><BusyLabel busy={loadingAction === "search"} label="Searching…"><i className="bi bi-search me-1" /> Search homes</BusyLabel></button>
           <div className="property-filter-row">
             <fieldset className="type-filter-group">
               <legend>Property type</legend>
@@ -163,8 +174,8 @@ export const BrowseProperties = () => {
               <span>Max budget</span>
               <input aria-label="Maximum monthly rent" type="number" min="0" value={maxRent} onChange={(event) => setMaxRent(event.target.value)} placeholder="₹ Any" />
             </label>
-            <button type="submit" className="btn btn-outline-primary apply-filters-btn">Apply filters</button>
-            <button type="button" className="btn btn-link reset-filters-btn" onClick={resetFilters}>Clear</button>
+            <button type="submit" className="btn btn-outline-primary apply-filters-btn" disabled={loading}><BusyLabel busy={loadingAction === "search"} label="Applying…">Apply filters</BusyLabel></button>
+            <button type="button" className="btn btn-link reset-filters-btn" onClick={resetFilters} disabled={loading}><BusyLabel busy={loadingAction === "reset"} label="Clearing…">Clear</BusyLabel></button>
           </div>
         </form>
 
@@ -209,7 +220,7 @@ export const BrowseProperties = () => {
               ))}
               {loadingMore && cards(3)}
             </div>
-            {properties.length === 0 && <div className="dashboard-empty"><i className="bi bi-house" /><h2>No listings found</h2><p>Try a different area, Property ID, or budget.</p><button className="btn btn-outline-primary" type="button" onClick={resetFilters}>Clear filters</button></div>}
+            {properties.length === 0 && <div className="dashboard-empty"><i className="bi bi-house" /><h2>No listings found</h2><p>Try a different area, Property ID, or budget.</p><button className="btn btn-outline-primary" type="button" onClick={resetFilters} disabled={loading}><BusyLabel busy={loadingAction === "reset"} label="Clearing…">Clear filters</BusyLabel></button></div>}
             {hasMore && <div className="scroll-sentinel" ref={sentinelRef}>Loading more homes…</div>}
             {!hasMore && properties.length > 0 && <p className="feed-end">You’ve seen all available listings.</p>}
           </>

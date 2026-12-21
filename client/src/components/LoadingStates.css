@@ -1,0 +1,171 @@
+.app-bootloader {
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #17243b;
+  background: #f7faff;
+}
+
+.app-bootloader__content {
+  display: grid;
+  justify-items: center;
+  gap: .75rem;
+  font-size: 1.15rem;
+}
+
+.app-bootloader__mark {
+  display: grid;
+  width: 3.25rem;
+  height: 3.25rem;
+  place-items: center;
+  color: #fff;
+  background: #ff5a1f;
+  border-radius: 1rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.app-bootloader__spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 3px solid #dce5f2;
+  border-top-color: #ff5a1f;
+  border-radius: 50%;
+  animation: app-loader-spin .7s linear infinite;
+}
+
+.route-progress {
+  position: fixed;
+  z-index: 1999;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.route-progress span {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: #ff5a1f;
+  animation: route-progress-slide .75s ease-in-out infinite;
+}
+
+.busy-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+}
+
+.loading-skeleton-rows {
+  display: grid;
+  gap: .75rem;
+}
+
+.loading-skeleton-row {
+  display: flex;
+  min-height: 4.25rem;
+  align-items: center;
+  gap: .85rem;
+  padding: .75rem;
+  background: #fff;
+  border: 1px solid #e8edf5;
+  border-radius: .75rem;
+}
+
+.ui-skeleton {
+  display: block;
+  background: linear-gradient(90deg, #edf2f8 25%, #f7f9fc 50%, #edf2f8 75%);
+  background-size: 200% 100%;
+  border-radius: .5rem;
+  animation: loading-shimmer 1.3s infinite;
+}
+
+.loading-skeleton-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.loading-skeleton-copy {
+  display: grid;
+  width: 100%;
+  gap: .5rem;
+}
+
+.loading-skeleton-line {
+  height: .75rem;
+}
+
+.loading-skeleton-line--wide {
+  width: 72%;
+}
+
+.loading-skeleton-line--short {
+  width: 45%;
+}
+
+.loading-skeleton-line--label {
+  width: 28%;
+  height: .65rem;
+}
+
+.loading-skeleton-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.loading-skeleton-field {
+  display: grid;
+  gap: .5rem;
+}
+
+.loading-skeleton-input {
+  height: 2.75rem;
+}
+
+.dashboard-count-skeleton {
+  display: inline-block;
+  width: 7rem;
+  height: 1.3rem;
+  vertical-align: middle;
+}
+
+.notification-skeleton-list .loading-skeleton-row {
+  min-height: 5rem;
+}
+
+.owner-listing-skeleton .loading-skeleton-row {
+  min-height: 7rem;
+}
+
+.property-detail-skeleton__image {
+  height: 24rem;
+}
+
+.chat-skeleton-list .loading-skeleton-row:nth-child(even) {
+  margin-left: 18%;
+}
+
+@keyframes app-loader-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes route-progress-slide {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(320%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-bootloader__spinner,
+  .route-progress span,
+  .ui-skeleton {
+    animation: none;
+  }
+}

@@ -11,6 +11,7 @@ const EmailOtpModal = ({
   email,
   resendAfterSeconds = 60,
   loading = false,
+  resending = false,
   errorMessage = "",
   onVerify,
   onResend,
@@ -71,7 +72,7 @@ const EmailOtpModal = ({
 
   const submit = (event) => {
     event.preventDefault();
-    if (digits.every(Boolean) && !loading) onVerify(digits.join(""));
+    if (digits.every(Boolean) && !loading && !resending) onVerify(digits.join(""));
   };
 
   const resend = async () => {
@@ -103,12 +104,12 @@ const EmailOtpModal = ({
                 value={digit}
                 onChange={(event) => updateDigits(index, event.target.value)}
                 onKeyDown={(event) => handleKeyDown(event, index)}
-                disabled={loading}
+                disabled={loading || resending}
               />
             ))}
           </div>
           {errorMessage && <p className="email-otp-error" role="alert">{errorMessage}</p>}
-          <button type="submit" className="signup-btn email-otp-submit" disabled={loading || digits.some((digit) => !digit)}>
+          <button type="submit" className="signup-btn email-otp-submit" disabled={loading || resending || digits.some((digit) => !digit)}>
             {loading
               ? <><span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />Verifying…</>
               : <>Verify Email <i className="bi bi-arrow-right" /></>}
@@ -118,9 +119,11 @@ const EmailOtpModal = ({
         <div className="email-otp-resend">
           {secondsRemaining > 0
             ? <>Resend code in <strong>00:{String(secondsRemaining).padStart(2, "0")}</strong></>
-            : <button type="button" className="auth-link-button" onClick={resend} disabled={loading}>Resend verification code</button>}
+            : <button type="button" className="auth-link-button" onClick={resend} disabled={loading || resending}>
+              {resending ? <><span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />Resending…</> : "Resend verification code"}
+            </button>}
         </div>
-        <button type="button" className="email-otp-change" onClick={onChangeEmail} disabled={loading}>
+        <button type="button" className="email-otp-change" onClick={onChangeEmail} disabled={loading || resending}>
           <i className="bi bi-pencil me-1" />Change email address
         </button>
       </section>

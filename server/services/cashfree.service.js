@@ -8,8 +8,14 @@ class CashfreeApiError extends Error {}
 const getCredentials = () => {
   const appId = String(process.env.CASHFREE_APP_ID || "").trim();
   const secretKey = String(process.env.CASHFREE_SECRET_KEY || "").trim();
-  if (!appId || !secretKey || (process.env.CASHFREE_ENV && process.env.CASHFREE_ENV !== "sandbox")) {
-    throw new CashfreeConfigurationError("Cashfree sandbox is not configured.");
+  if (!appId || !secretKey) {
+    throw new CashfreeConfigurationError(
+      "Set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in server/.env using Cashfree sandbox credentials, then restart the backend."
+    );
+  }
+  const environment = String(process.env.CASHFREE_ENV || "").trim().toLowerCase();
+  if (environment && environment !== "sandbox") {
+    throw new CashfreeConfigurationError("CASHFREE_ENV must be set to sandbox because this checkout uses Cashfree sandbox.");
   }
   return { appId, secretKey };
 };

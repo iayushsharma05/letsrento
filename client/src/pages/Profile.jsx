@@ -3,10 +3,11 @@ import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import { switchAccount, updateProfilePicture } from "../services/authApi";
 import { useAuth } from "../context/AuthContext";
+import { BusyLabel } from "../components/LoadingStates";
 
 const Profile = () => {
   const { user, updateUser } = useAuth();
-  const [saving, setSaving] = useState(false);
+  const [savingRole, setSavingRole] = useState("");
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const navigate = useNavigate();
   const initials = `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || ""}` || "LR";
@@ -15,7 +16,7 @@ const Profile = () => {
   const changeMode = async (role) => {
     if (role === activeRole) return;
     try {
-      setSaving(true);
+      setSavingRole(role);
       const response = await switchAccount(role);
       updateUser(response.user);
       toast.success(`Switched to ${role === "tenant" ? "tenant" : "owner"} mode.`);
@@ -23,7 +24,7 @@ const Profile = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not change mode");
     } finally {
-      setSaving(false);
+      setSavingRole("");
     }
   };
 
@@ -62,7 +63,7 @@ const Profile = () => {
               {user?.profilePicture
                 ? <img src={user.profilePicture} alt={`${user.firstName}'s profile`} />
                 : <span>{initials}</span>}
-              <i className={`bi ${uploadingPicture ? "bi-hourglass-split" : "bi-camera-fill"}`} />
+              <i className={`bi ${uploadingPicture ? "bi-hourglass-split" : "bi-camera-fill"}`} aria-hidden="true" />
               <input id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPicture} disabled={uploadingPicture} />
             </label>
             <div className="profile-identity-copy">
@@ -71,7 +72,7 @@ const Profile = () => {
               <span className="profile-mode-badge"><i className="bi bi-person-badge" /> {activeRole === "owner" || activeRole === "seller" ? "Owner mode" : "Tenant mode"}</span>
             </div>
             <label className="btn btn-outline-primary profile-photo-button" htmlFor="profile-picture">
-              {uploadingPicture ? "Uploading…" : "Change picture"}
+              <BusyLabel busy={uploadingPicture} label="Uploading picture…">Change picture</BusyLabel>
             </label>
           </header>
 
@@ -87,8 +88,8 @@ const Profile = () => {
             <h3>Switch your mode</h3>
             <p>Use one account as a tenant or a property owner. You can switch modes whenever you need.</p>
             <div className="mode-switch">
-              <button className={activeRole === "tenant" || user?.role === "buyer" ? "active" : ""} disabled={saving} onClick={() => changeMode("tenant")}><i className="bi bi-search-heart" /> Tenant</button>
-              <button className={activeRole === "owner" || user?.role === "seller" ? "active" : ""} disabled={saving} onClick={() => changeMode("owner")}><i className="bi bi-house-add" /> Owner</button>
+              <button className={activeRole === "tenant" || user?.role === "buyer" ? "active" : ""} disabled={Boolean(savingRole)} onClick={() => changeMode("tenant")}><BusyLabel busy={savingRole === "tenant"} label="Switching…"><i className="bi bi-search-heart" /> Tenant</BusyLabel></button>
+              <button className={activeRole === "owner" || user?.role === "seller" ? "active" : ""} disabled={Boolean(savingRole)} onClick={() => changeMode("owner")}><BusyLabel busy={savingRole === "owner"} label="Switching…"><i className="bi bi-house-add" /> Owner</BusyLabel></button>
             </div>
           </section>
         </section>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getProperty, updateProperty } from "../services/propertyApi";
 import { propertyAmenities } from "./OwnerProperties";
+import { BusyLabel, SkeletonForm } from "../components/LoadingStates";
 
 const propertyTypes = ["Home", "PG", "Flat", "Independent House", "Apartment", "Hostel", "Private Room", "Shared Room", "Studio Apartment", "Villa"];
 
@@ -15,6 +16,8 @@ const EditProperty = () => {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setForm(null);
     getProperty(propertyId)
       .then(({ property }) => {
         if (!active) return;
@@ -80,7 +83,7 @@ const EditProperty = () => {
   };
 
   if (loading) {
-    return <main className="dashboard-page"><div className="container py-5"><div className="skeleton skeleton-title" /><div className="skeleton skeleton-chat" /></div></main>;
+    return <main className="dashboard-page"><div className="container py-5"><div className="skeleton skeleton-title mb-4" /><SkeletonForm fields={7} /></div></main>;
   }
   if (!form) {
     return <main className="dashboard-page"><div className="container py-5"><h1>Listing unavailable</h1><Link to="/seller/properties">Back to your listings</Link></div></main>;
@@ -124,7 +127,7 @@ const EditProperty = () => {
           </fieldset>
           <div className="edit-property-actions">
             <Link className="btn btn-light" to="/seller/properties">Cancel</Link>
-            <button className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
+            <button className="btn btn-primary" disabled={saving}><BusyLabel busy={saving} label="Saving changes…">Save changes</BusyLabel></button>
           </div>
         </form>
       </div>

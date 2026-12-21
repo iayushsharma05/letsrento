@@ -13,6 +13,7 @@ const {
 } = require("../services/cashfree.service");
 
 const donationAmounts = new Set([500, 1000, 1500, 2000]);
+class DonationReturnUrlConfigurationError extends Error {}
 
 const donationView = (donation) => ({
   amount: donation.amount,
@@ -35,7 +36,7 @@ const loadConfirmedDeal = async (dealId, userId) => {
 
 const cashfreeErrorResponse = (res, error) => {
   if (error instanceof CashfreeConfigurationError) {
-    return res.status(503).json({ success: false, message: "Cashfree sandbox payments are not configured." });
+    return res.status(503).json({ success: false, message: error.message });
   }
   if (error instanceof CashfreeUnavailableError) {
     return res.status(502).json({ success: false, message: "Cashfree sandbox is temporarily unavailable. Try again." });
@@ -121,12 +122,18 @@ const createDonationOrder = async (req, res) => {
     }
 
     const clientOrigin = String(process.env.CLIENT_URL || "").split(",")[0].trim();
-    if (!clientOrigin) throw new CashfreeConfigurationError("Donation return URL is not configured.");
+    if (!clientOrigin) {
+      throw new DonationReturnUrlConfigurationError(
+        "Set CLIENT_URL in server/.env to your frontend origin (for example http://localhost:5173), then restart the backend."
+      );
+    }
     let returnOrigin;
     try {
       returnOrigin = new URL(clientOrigin).origin;
     } catch {
-      throw new CashfreeConfigurationError("Donation return URL is not configured.");
+      throw new DonationReturnUrlConfigurationError(
+        "CLIENT_URL must be a valid frontend URL in server/.env. Restart the backend after updating it."
+      );
     }
     const participant = context.isOwner ? context.deal.renter : context.property.owner;
     const returnUrl = `${returnOrigin}/messages/chat?propertyId=${encodeURIComponent(String(context.property._id))}&participant=${encodeURIComponent(String(participant))}&cashfree_order_id={order_id}`;
@@ -169,6 +176,9 @@ const createDonationOrder = async (req, res) => {
   } catch (error) {
     if (donation?._id && donation.status === "creating") {
       await Donation.updateOne({ _id: donation._id, status: "creating" }, { $set: { status: "failed" } });
+    }
+    if (error instanceof DonationReturnUrlConfigurationError) {
+      return res.status(503).json({ success: false, message: error.message });
     }
     if (error instanceof CashfreeConfigurationError) return cashfreeErrorResponse(res, error);
     console.error("Donation order creation failed:", error?.name || "Error");

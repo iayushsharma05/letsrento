@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import MainLayout from "./components/Layouts/MainLayout";
+import { AppBootloader, RouteProgress } from "./components/LoadingStates";
 import Signup from "./auth/pages/signup";
 import Login from "./auth/pages/login";
 import RoleSelection from "./auth/pages/roleSelection";
@@ -18,7 +19,7 @@ import Notifications from "./pages/Notifications";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
   const { user, isLoading } = useAuth();
-  if (isLoading) return <main className="auth-page"><div className="skeleton skeleton-chat" /></main>;
+  if (isLoading) return <AppBootloader />;
   if (!user) return <Navigate to="/login" replace />;
   if (needsRole && !user.role) return <Navigate to="/choose-role" replace />;
   return children;
@@ -36,8 +37,10 @@ const LegacyMessageRedirect = () => {
   return <Navigate to="/messages/chat" replace state={{ propertyId, participant: searchParams.get("participant") || "" }} />;
 };
 
-function App() {
-  return <Routes>
+function AppRoutes() {
+  return <>
+    <RouteProgress />
+    <Routes>
     <Route path="/" element={<Signup />} />
     <Route path="/signup" element={<Signup />} />
     <Route path="/login" element={<Login />} />
@@ -59,7 +62,14 @@ function App() {
       <Route path="/notifications" element={<Notifications />} />
     </Route>
     <Route path="*" element={<NotFound />} />
-  </Routes>;
+    </Routes>
+  </>;
+}
+
+function App() {
+  const { isLoading } = useAuth();
+  if (isLoading) return <AppBootloader />;
+  return <AppRoutes />;
 }
 
 export default App;

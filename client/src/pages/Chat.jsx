@@ -3,6 +3,7 @@ import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
+import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 
 const getStoredChat = () => {
   try {
@@ -22,19 +23,23 @@ const Chat = () => {
   const { user } = useAuth();
 
   const [data, setData] = useState(null);
+  const [loadingChat, setLoadingChat] = useState(true);
+  const [chatError, setChatError] = useState("");
   const [conversations, setConversations] = useState([]);
   const [participant, setParticipant] = useState(location.state?.participant || searchParticipant || storedChat?.participant || "");
   const [deal, setDeal] = useState(null);
   const [confirmedContact, setConfirmedContact] = useState(null);
   const [donation, setDonation] = useState(null);
   const [donationLoading, setDonationLoading] = useState(false);
+  const [donationStatusLoading, setDonationStatusLoading] = useState(false);
+  const [confirmedContactLoading, setConfirmedContactLoading] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [offerAmount, setOfferAmount] = useState("");
   const [moveInDate, setMoveInDate] = useState("");
   const [offerNote, setOfferNote] = useState("");
   const [creatingOffer, setCreatingOffer] = useState(false);
-  const [updatingDeal, setUpdatingDeal] = useState(false);
+  const [dealAction, setDealAction] = useState("");
 
   const isOwner = (user?.activeRole || user?.role) === "owner" || user?.role === "seller";
   const isDealConfirmed = deal?.status === "confirmed";
@@ -52,10 +57,12 @@ const Chat = () => {
   useEffect(() => {
     if (!isDealConfirmed || !deal?._id) {
       setDonation(null);
+      setDonationStatusLoading(false);
       return undefined;
     }
 
     let active = true;
+    setDonationStatusLoading(true);
     const orderId = searchParams.get("cashfree_order_id") || searchParams.get("order_id");
     const loadDonation = orderId
       ? verifyDonationOrder(orderId)
@@ -71,6 +78,9 @@ const Chat = () => {
       })
       .catch((error) => {
         if (active) toast.error(error.response?.data?.message || "Could not verify donation status.");
+      })
+      .finally(() => {
+        if (active) setDonationStatusLoading(false);
       });
 
     return () => { active = false; };
@@ -79,39 +89,47 @@ const Chat = () => {
   useEffect(() => {
     if (!isDealConfirmed) {
       setConfirmedContact(null);
+      setConfirmedContactLoading(false);
       return undefined;
     }
 
     let active = true;
     setConfirmedContact(null);
+    setConfirmedContactLoading(true);
     getConfirmedDealContact(propertyId, isOwner ? participant : undefined)
       .then((result) => {
         if (active) setConfirmedContact(result.contact);
       })
       .catch((error) => {
         if (active) toast.error(error.response?.data?.message || "Could not load confirmed deal contact");
+      })
+      .finally(() => {
+        if (active) setConfirmedContactLoading(false);
       });
 
     return () => { active = false; };
   }, [isDealConfirmed, propertyId, participant, isOwner]);
 
   const loadChatData = useCallback(async (selectedParticipant) => {
+    setLoadingChat(true);
+    setChatError("");
     setConfirmedContact(null);
     setData(null);
     setDeal(null);
     try {
       const messagesRes = await getMessages(propertyId, selectedParticipant);
       setData(messagesRes);
+      try {
+        const dealRes = await getDeal(propertyId, isOwner ? selectedParticipant : undefined);
+        setDeal(dealRes.deal);
+      } catch {
+        setDeal(null);
+        toast.error("Messages loaded, but offer details could not be loaded.");
+      }
     } catch {
-      toast.error("Could not open this conversation");
-      return;
-    }
-    try {
-      const dealRes = await getDeal(propertyId, isOwner ? selectedParticipant : undefined);
-      setDeal(dealRes.deal);
-    } catch {
-      setDeal(null);
-      toast.error("Messages loaded, but offer details could not be loaded.");
+      setChatError("Could not open this conversation.");
+    } finally {
+      setLoadingChat(false);
     }
   }, [propertyId, isOwner]);
 
@@ -119,6 +137,9 @@ const Chat = () => {
   useEffect(() => {
     if (!propertyId) return;
     const initializeChat = async () => {
+      setLoadingChat(true);
+      setData(null);
+      setDeal(null);
       let selectedParticipant = location.state?.participant || searchParticipant || storedChat?.participant || "";
 
       if (isOwner) {
@@ -206,7 +227,7 @@ const Chat = () => {
 
   const handleConfirmDeal = async () => {
     try {
-      setUpdatingDeal(true);
+      setDealAction("confirm");
       const result = await confirmDeal(propertyId);
       setDeal(result.deal);
       if (result.notificationWarning) toast.error(result.notificationWarning);
@@ -214,7 +235,7 @@ const Chat = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not confirm deal");
     } finally {
-      setUpdatingDeal(false);
+      setDealAction("");
     }
   };
 
@@ -239,7 +260,7 @@ const Chat = () => {
 
   const handleOfferDecision = async (accept) => {
     try {
-      setUpdatingDeal(true);
+      setDealAction(accept ? "accept" : "reject");
       const result = await (accept ? acceptOffer : rejectOffer)(propertyId, participant);
       setDeal(result.deal);
       if (result.notificationWarning) toast.error(result.notificationWarning);
@@ -247,7 +268,7 @@ const Chat = () => {
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not update this offer");
     } finally {
-      setUpdatingDeal(false);
+      setDealAction("");
     }
   };
 
@@ -268,12 +289,24 @@ const Chat = () => {
   };
 
   if (!propertyId) return <Navigate to="/messages" replace />;
-  if (!data) {
+  if (!data && loadingChat) {
     return (
       <main className="dashboard-page">
         <div className="container py-5">
           <div className="skeleton skeleton-title mb-4" style={{ height: "40px", width: "300px", borderRadius: "8px" }} />
-          <div className="skeleton skeleton-chat" style={{ height: "500px", borderRadius: "16px" }} />
+          <SkeletonRows count={5} className="chat-skeleton-list" />
+        </div>
+      </main>
+    );
+  }
+  if (!data) {
+    return (
+      <main className="dashboard-page">
+        <div className="container py-5" role="alert">
+          <p>{chatError || "This conversation could not be loaded."}</p>
+          <button type="button" className="btn btn-primary" onClick={() => loadChatData(participant)} disabled={loadingChat}>
+            <BusyLabel busy={loadingChat} label="Retrying…">Retry</BusyLabel>
+          </button>
         </div>
       </main>
     );
@@ -300,6 +333,7 @@ const Chat = () => {
                 style={{ minWidth: "180px", fontSize: "0.9rem", backgroundColor: "#fff" }}
                 value={participant} 
                 onChange={handleParticipantChange}
+                disabled={loadingChat}
               >
                 {conversations.map((item) => (
                   <option key={item.participant._id} value={item.participant._id}>
@@ -351,6 +385,7 @@ const Chat = () => {
               <p className="small bg-white rounded-3 p-3 mt-3 mb-0">{deal.offerNote}</p>
             )}
 
+            {isDealConfirmed && confirmedContactLoading && <SkeletonRows count={1} />}
             {isDealConfirmed && confirmedContact && (
               <div className="confirmed-contact mt-3 p-3 bg-white rounded-3 border">
                 <span className="d-block text-uppercase small fw-semibold text-secondary mb-1">
@@ -367,7 +402,9 @@ const Chat = () => {
               <div className="mt-3 p-3 bg-white rounded-3 border">
                 <h3 className="h6 fw-bold mb-1"><i className="bi bi-heart text-danger me-1" />Optional donation to LetsRento</h3>
                 <p className="small text-secondary mb-2">A voluntary contribution only; no payment is required to confirm the rental.</p>
-                {donation?.status === "paid" ? (
+                {donationStatusLoading ? (
+                  <SkeletonRows count={1} />
+                ) : donation?.status === "paid" ? (
                   <p className="text-success fw-semibold mb-0">Thank you. Your ₹{Number(donation.amount).toLocaleString("en-IN")} donation was received.</p>
                 ) : (
                   <div className="d-flex flex-wrap gap-2">
@@ -376,10 +413,12 @@ const Chat = () => {
                         key={amount}
                         type="button"
                         className="btn btn-outline-primary btn-sm"
-                        disabled={donationLoading}
+                        disabled={donationLoading || donationStatusLoading}
                         onClick={() => handleDonation(amount)}
                       >
-                        {donationLoading ? "Loading…" : donation?.status === "pending" ? `Continue ₹${Number(amount).toLocaleString("en-IN")} donation` : `Donate ₹${Number(amount).toLocaleString("en-IN")}`}
+                        <BusyLabel busy={donationLoading} label="Starting checkout…">
+                          {donation?.status === "pending" ? `Continue ₹${Number(amount).toLocaleString("en-IN")} donation` : `Donate ₹${Number(amount).toLocaleString("en-IN")}`}
+                        </BusyLabel>
                       </button>
                     ))}
                     {donation?.status === "failed" && <span className="small text-secondary align-self-center">The previous checkout did not complete. You can try again.</span>}
@@ -404,7 +443,7 @@ const Chat = () => {
                 </div>
                 <div className="col-12">
                   <button className="btn btn-primary rounded-3 px-4" disabled={creatingOffer}>
-                    {creatingOffer ? "Sending offer..." : "Send rental offer"}
+                    <BusyLabel busy={creatingOffer} label="Sending offer…">Send rental offer</BusyLabel>
                   </button>
                 </div>
               </form>
@@ -412,18 +451,18 @@ const Chat = () => {
 
             {isOwner && deal?.status === "pending" && (
               <div className="d-flex flex-wrap gap-2 mt-3">
-                <button className="btn btn-success" disabled={updatingDeal || !participant} onClick={() => handleOfferDecision(true)}>
-                  Accept offer
+                <button className="btn btn-success" disabled={Boolean(dealAction) || !participant} onClick={() => handleOfferDecision(true)}>
+                  <BusyLabel busy={dealAction === "accept"} label="Accepting…">Accept offer</BusyLabel>
                 </button>
-                <button className="btn btn-outline-danger" disabled={updatingDeal || !participant} onClick={() => handleOfferDecision(false)}>
-                  Decline
+                <button className="btn btn-outline-danger" disabled={Boolean(dealAction) || !participant} onClick={() => handleOfferDecision(false)}>
+                  <BusyLabel busy={dealAction === "reject"} label="Declining…">Decline</BusyLabel>
                 </button>
               </div>
             )}
 
             {!isOwner && deal?.status === "accepted" && (
-              <button className="btn btn-success mt-3" disabled={updatingDeal} onClick={handleConfirmDeal}>
-                {updatingDeal ? "Confirming..." : "Confirm accepted offer"}
+              <button className="btn btn-success mt-3" disabled={Boolean(dealAction)} onClick={handleConfirmDeal}>
+                <BusyLabel busy={dealAction === "confirm"} label="Confirming…">Confirm accepted offer</BusyLabel>
               </button>
             )}
           </section>

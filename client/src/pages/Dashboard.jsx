@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getMyProperties, getNotifications, markNotificationRead } from "../services/propertyApi";
+import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 
 const Dashboard = ({ role }) => {
   const { user } = useAuth();
@@ -11,6 +12,7 @@ const Dashboard = ({ role }) => {
   const [activities, setActivities] = useState([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState("");
+  const [openingActivityId, setOpeningActivityId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -44,12 +46,15 @@ const Dashboard = ({ role }) => {
 
   const openActivity = async (item) => {
     try {
+      setOpeningActivityId(item._id);
       if (!item.readAt) {
         await markNotificationRead(item._id);
         window.dispatchEvent(new Event("letsrento:notifications-updated"));
       }
     } catch {
       setActivityError("Could not update notification status.");
+    } finally {
+      setOpeningActivityId("");
     }
 
     if (item.property?._id) {
@@ -102,7 +107,9 @@ const Dashboard = ({ role }) => {
                         : "Manage your listings"}
                 </h2>
                 <p className="text-muted mb-4">
-                  {isBuyer
+                  {!isBuyer && listingCount === undefined
+                    ? <span className="ui-skeleton dashboard-count-skeleton" aria-label="Loading listings" />
+                    : isBuyer
                     ? "Browse available homes, review the details, and contact owners when you are ready."
                     : showFirstListingPrompt
                       ? "Publish a property to reach renters. Your chats and accepted offers will appear in their own sections."
@@ -139,17 +146,19 @@ const Dashboard = ({ role }) => {
                 </div>
 
                 {activityLoading ? (
-                  <p className="small text-secondary mb-0">Loading recent activity…</p>
+                  <SkeletonRows count={4} className="dashboard-activity-skeleton" />
                 ) : activities.length ? (
                   <div className="dashboard-activity-list">
                     {activities.map((item) => (
-                      <button className="dashboard-activity-item" type="button" key={item._id} onClick={() => openActivity(item)}>
+                      <button className="dashboard-activity-item" type="button" key={item._id} onClick={() => openActivity(item)} disabled={openingActivityId === item._id} aria-busy={openingActivityId === item._id}>
                         <span className={`dashboard-activity-icon ${item.readAt ? "" : "is-unread"}`}><i className={`bi ${item.type === "message_received" ? "bi-chat-dots" : "bi-house-check"}`} /></span>
                         <span className="dashboard-activity-copy">
                           <strong>{item.text}</strong>
                           <small>{item.property?.title || "Rental activity"} · {new Date(item.createdAt).toLocaleDateString()}</small>
                         </span>
-                        {!item.readAt && <span className="activity-unread-dot" aria-label="Unread" />}
+                        {openingActivityId === item._id
+                          ? <span className="spinner-border spinner-border-sm" role="status" aria-label="Opening activity" />
+                          : !item.readAt && <span className="activity-unread-dot" aria-label="Unread" />}
                       </button>
                     ))}
                   </div>

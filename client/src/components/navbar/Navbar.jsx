@@ -3,13 +3,16 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { navLinks } from "./NavLinks";
 import { getUnreadNotificationCount } from "../../services/propertyApi";
+import { BusyLabel } from "../LoadingStates";
 import "./Nav.css";
 
 const Navbar = () => {
     const { user, signOut } = useAuth();
     const [darkMode, setDarkMode] = useState(() => localStorage.getItem("letsrento-theme") === "dark");
     const [unreadNotifications, setUnreadNotifications] = useState(0);
+    const [loadingNotificationCount, setLoadingNotificationCount] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -17,10 +20,14 @@ const Navbar = () => {
     const role = user ? (activeRole === "owner" || activeRole === "seller" ? "seller" : activeRole === "tenant" || activeRole === "buyer" ? "buyer" : activeRole === "admin" ? "admin" : "guest") : "guest";
 
     const links = navLinks[role];
-    const logout = () => {
-        signOut();
-        setMenuOpen(false);
-        navigate("/login");
+    const logout = async () => {
+        setLoggingOut(true);
+        try {
+            await signOut();
+            navigate("/login");
+        } finally {
+            setLoggingOut(false);
+        }
     };
 
     useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -33,6 +40,7 @@ const Navbar = () => {
     useEffect(() => {
         if (!user) {
             setUnreadNotifications(0);
+            setLoadingNotificationCount(false);
             return undefined;
         }
         let mounted = true;
@@ -42,8 +50,11 @@ const Navbar = () => {
                 if (mounted) setUnreadNotifications(result.unreadCount || 0);
             } catch {
                 if (mounted) setUnreadNotifications(0);
+            } finally {
+                if (mounted) setLoadingNotificationCount(false);
             }
         };
+        setLoadingNotificationCount(true);
         refreshCount();
         window.addEventListener("letsrento:notifications-updated", refreshCount);
         const timer = window.setInterval(refreshCount, 10000);
@@ -89,6 +100,7 @@ const Navbar = () => {
                                 <Link className="btn btn-light btn-sm" to="/messages"><i className="bi bi-chat-dots me-1" /> My chats</Link>
                                 <Link className="btn btn-light btn-sm position-relative" to="/notifications" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}>
                                     <i className="bi bi-bell me-1" /> Notifications
+                                    {loadingNotificationCount && <span className="spinner-border spinner-border-sm ms-1" role="status" aria-label="Loading notifications" />}
                                     {unreadNotifications > 0 && <span className="badge rounded-pill text-bg-danger ms-1">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
                                 </Link>
                             </>
@@ -107,7 +119,7 @@ const Navbar = () => {
                                     </button>
                                     <ul className="dropdown-menu dropdown-menu-end">
                                         <li><Link className="dropdown-item" to="/profile">Profile</Link></li>
-                                        <li><button className="dropdown-item text-danger" onClick={logout}>Logout</button></li>
+                                        <li><button className="dropdown-item text-danger" onClick={logout} disabled={loggingOut}><BusyLabel busy={loggingOut} label="Signing out…">Logout</BusyLabel></button></li>
                                     </ul>
                                 </div>
                             </div>

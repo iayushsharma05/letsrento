@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { bookPropertyOffline, createProperty, getMyProperties, repostProperty } from "../services/propertyApi";
 import { reverseGeocode, searchLocations } from "../services/location";
 import { useAuth } from "../context/AuthContext";
+import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
@@ -74,6 +75,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [locationResults, setLocationResults] = useState([]);
   const [searchingLocation, setSearchingLocation] = useState(false);
   const [detectingLocation, setDetectingLocation] = useState(false);
+  const [selectingMapLocation, setSelectingMapLocation] = useState(false);
   const [locationStatus, setLocationStatus] = useState("Search for the property address or detect its location.");
   const [loadingListings, setLoadingListings] = useState(true);
   const [publishing, setPublishing] = useState(false);
@@ -209,6 +211,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   };
 
   const selectMapLocation = async ({ latitude, longitude }) => {
+    setSelectingMapLocation(true);
     setLocation((current) => ({ ...current, latitude: String(latitude), longitude: String(longitude), label: "Selected map pin" }));
     setLocationStatus("Pin selected. Looking up the address…");
     try {
@@ -217,6 +220,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
     } catch {
       setLocation((current) => ({ ...current, latitude: String(latitude), longitude: String(longitude), label: "Selected map pin" }));
       setLocationStatus("Pin selected. Add the street address and city below.");
+    } finally {
+      setSelectingMapLocation(false);
     }
   };
 
@@ -345,7 +350,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
               <p>Search for the address, detect your current location, or tap the map to place the exact property pin.</p>
             </div>
             <button type="button" className="btn btn-sm btn-outline-primary flex-shrink-0" onClick={useCurrentLocation} disabled={detectingLocation}>
-              <i className="bi bi-crosshair me-1" /> {detectingLocation ? "Detecting…" : "Detect location"}
+              <BusyLabel busy={detectingLocation} label="Detecting…"><i className="bi bi-crosshair me-1" /> Detect location</BusyLabel>
             </button>
           </div>
           <div className="location-search">
@@ -362,8 +367,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
               placeholder="Search address, area, or landmark"
             />
             <button type="button" className="btn btn-primary" onClick={searchPropertyLocation} disabled={searchingLocation}>
-              <i className={`bi ${searchingLocation ? "bi-hourglass-split" : "bi-search"} me-1`} />
-              {searchingLocation ? "Searching…" : "Search"}
+              <BusyLabel busy={searchingLocation} label="Searching…"><i className="bi bi-search me-1" /> Search</BusyLabel>
             </button>
           </div>
           {locationResults.length > 0 && (
@@ -375,9 +379,12 @@ export const OwnerProperties = ({ mode = "listings" }) => {
               ))}
             </div>
           )}
-          <p className="location-status"><i className="bi bi-geo-alt me-1" />{locationStatus}</p>
+          <p className="location-status" aria-live="polite">
+            {(searchingLocation || detectingLocation || selectingMapLocation) && <span className="spinner-border spinner-border-sm me-2" role="status" aria-label="Updating location" />}
+            <i className="bi bi-geo-alt me-1" />{locationStatus}
+          </p>
           {location.label && <p className="selected-location"><i className="bi bi-check-circle-fill me-1" />Selected property pin: {location.label}</p>}
-          <Suspense fallback={<div className="property-map-frame map-empty">Loading map…</div>}>
+          <Suspense fallback={<div className="property-map-frame map-empty ui-skeleton" aria-label="Loading map" />}>
             <PropertyMap
               latitude={location.latitude}
               longitude={location.longitude}
@@ -409,8 +416,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           <small>Select all features available at this property.</small>
         </fieldset>
       </fieldset>
-      <button className="signup-btn" disabled={publishing || !isOwnerMode}>
-        {publishing ? <><span className="spinner-border spinner-border-sm" /> Publishing…</> : <>Publish property <i className="bi bi-arrow-right" /></>}
+      <button className="signup-btn" disabled={publishing || compressingImages || !isOwnerMode}>
+        <BusyLabel busy={publishing} label="Publishing property…">Publish property <i className="bi bi-arrow-right" /></BusyLabel>
       </button>
     </form>
   );
@@ -459,12 +466,14 @@ export const OwnerProperties = ({ mode = "listings" }) => {
               <div>
                 <p className="eyebrow">Owner workspace</p>
                 <h2 className="my-properties-title">Your listings</h2>
-                <p className="my-listings-count">{loadingListings ? "Loading listings…" : `${properties.length} ${properties.length === 1 ? "property" : "properties"} listed`}</p>
+                <p className="my-listings-count">{loadingListings
+                  ? <span className="ui-skeleton dashboard-count-skeleton" role="status" aria-label="Loading listings" />
+                  : `${properties.length} ${properties.length === 1 ? "property" : "properties"} listed`}</p>
               </div>
               <Link className="btn btn-primary" to="/seller/new-property"><i className="bi bi-plus-lg me-1" /> Add property</Link>
             </header>
             {loadingListings ? (
-              <><div className="skeleton skeleton-line" /><div className="skeleton skeleton-line" /></>
+              <SkeletonRows count={4} className="owner-listing-skeleton" />
             ) : properties.length ? properties.map((property) => (
               <article className="my-property-card" key={property._id}>
                 <Link className="my-property-image" to={`/properties/${property._id}`} aria-label={`View ${property.title}`}>
@@ -493,12 +502,12 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                     <Link className="btn btn-light btn-sm" to="/messages/chat" state={{ propertyId: property._id }}><i className="bi bi-chat-dots me-1" /> Messages</Link>
                     {!property.isAvailable && (
                       <button type="button" className="btn btn-outline-success btn-sm" disabled={repostingId === property._id} onClick={() => handleRepost(property._id)}>
-                        <i className="bi bi-arrow-repeat me-1" /> {repostingId === property._id ? "Reposting…" : "Repost property"}
+                        <BusyLabel busy={repostingId === property._id} label="Reposting…"><i className="bi bi-arrow-repeat me-1" /> Repost property</BusyLabel>
                       </button>
                     )}
                     {property.isAvailable && (
                       <button type="button" className="btn btn-outline-secondary btn-sm" disabled={bookingOfflineId === property._id} onClick={() => handleBookOffline(property._id)}>
-                        <i className="bi bi-house-lock me-1" /> {bookingOfflineId === property._id ? "Updating…" : "Mark booked offline"}
+                        <BusyLabel busy={bookingOfflineId === property._id} label="Updating…"><i className="bi bi-house-lock me-1" /> Mark booked offline</BusyLabel>
                       </button>
                     )}
                   </div>
