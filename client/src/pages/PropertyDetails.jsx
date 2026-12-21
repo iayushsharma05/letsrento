@@ -159,7 +159,7 @@ const PropertyDetails = () => {
                 <Link className="property-contact-primary" to={contactPath} state={user ? { propertyId: property._id } : undefined}>
                   <i className="bi bi-telephone-fill" /> Contact owner
                 </Link>
-              ) : <p className="sold-message">This property is no longer available.</p>}
+              ) : <p className="sold-message"><i className="bi bi-house-lock me-1" />{property.bookingStatus === "booked_offline" ? "This property was booked offline by the owner." : "Already booked by someone."}</p>}
               {ownerName && <p className="property-owner-line"><i className="bi bi-person-circle" /> Listed by {ownerName}</p>}
               <p className="property-brokerage-note"><i className="bi bi-shield-check" /> No brokerage on this listing.</p>
             </section>

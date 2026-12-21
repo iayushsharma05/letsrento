@@ -30,8 +30,9 @@ const userSchema = new mongoose.Schema(
 
     phone: {
       type: String,
-      required: true,
       unique: true,
+      sparse: true,
+      trim: true,
     },
 
     mobile: {
@@ -41,23 +42,14 @@ const userSchema = new mongoose.Schema(
       trim: true,
     },
     googleId: { type: String, unique: true, sparse: true, trim: true },
-
-    mobileVerified: {
-      type: Boolean,
-      default: false,
-    },
+    authenticationProviders: [{ type: String }],
     gender: { type: String, enum: ["Male","Female","Non-binary","Prefer not to say",""], default: "" },
     city: { type: String, trim: true, default: "" },
     profilePicture: { type: String, trim: true, maxlength: 2048 },
     profileComplete: { type: Boolean, default: false },
 
-    otpHash: String,
-    otpExpiresAt: Date,
-    otpAttempts: { type: Number, default: 0 },
-    otpBlockedUntil: Date,
-    otpResendAt: Date,
-    otpPurpose: { type: String, enum: ["login", "reset"], default: "login" },
     refreshTokenHash: String,
+    sessionVersion: { type: Number, default: 0 },
 
     password: {
       type: String,
@@ -84,11 +76,10 @@ const userSchema = new mongoose.Schema(
       default: false,
     },
 
-    resetOtp: String,
-    resetOtpExpires: Date,
   },
   {
     timestamps: true,
+    autoIndex: false,
   }
 );
 

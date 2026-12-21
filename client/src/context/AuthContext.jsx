@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getCurrentUser, logoutUser, refreshSession } from "../services/authApi";
 
 const AuthContext = createContext();
@@ -61,19 +61,19 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const signIn = (account, token) => {
+  const signIn = useCallback((account, token) => {
     localStorage.setItem(SESSION_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(account));
     setUser(account);
-  };
-  const updateUser = (account) => { localStorage.setItem(USER_KEY, JSON.stringify(account)); setUser(account); };
-  const signOut = async () => {
+  }, []);
+  const updateUser = useCallback((account) => { localStorage.setItem(USER_KEY, JSON.stringify(account)); setUser(account); }, []);
+  const signOut = useCallback(async () => {
     try { await logoutUser(); } catch { /* Clear local session even if server is unavailable. */ }
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(USER_KEY);
     setUser(null);
-  };
-  const value = useMemo(() => ({ user, isLoading, signIn, updateUser, signOut }), [user, isLoading]);
+  }, []);
+  const value = useMemo(() => ({ user, isLoading, signIn, updateUser, signOut }), [user, isLoading, signIn, updateUser, signOut]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 export const useAuth = () => useContext(AuthContext);

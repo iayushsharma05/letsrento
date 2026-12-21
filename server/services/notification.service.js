@@ -15,6 +15,7 @@ const notifyUser = async ({ recipient, actor, property, type, text }) => {
       recipient,
       actor,
       property,
+      type,
       title: type === "message_received" ? "New LetsRento message" : "LetsRento update",
       body: text,
     });

@@ -2,9 +2,16 @@ const router = require("express").Router();
 const multer = require("multer");
 const { v2: cloudinary } = require("cloudinary");
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
-const { listProperties, getProperty, createProperty, updateProperty, myProperties } = require("../controllers/property.controller");
+const {
+  listProperties,
+  getProperty,
+  createProperty,
+  updateProperty,
+  repostProperty,
+  markPropertyBookedOffline,
+  myProperties,
+} = require("../controllers/property.controller");
 const authenticate = require("../middleware/auth.middleware");
-const requireVerifiedMobile = require("../middleware/verifiedMobile.middleware");
 
 const cloudinaryConfig = {
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_NAME,
@@ -26,9 +33,11 @@ const requireCloudinaryConfig = (req, res, next) => {
 };
 
 router.get("/", listProperties);
-router.get("/mine", authenticate, requireVerifiedMobile, myProperties);
+router.get("/mine", authenticate, myProperties);
 router.get("/:id", getProperty);
-router.patch("/:id", authenticate, requireVerifiedMobile, updateProperty);
+router.patch("/:id", authenticate, updateProperty);
+router.post("/:id/repost", authenticate, repostProperty);
+router.post("/:id/book-offline", authenticate, markPropertyBookedOffline);
 cloudinary.config(cloudinaryConfig);
 const storage = new CloudinaryStorage({ cloudinary, params: { folder: "letsrento/properties", allowed_formats: ["jpg", "jpeg", "png", "webp"] } });
 const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (_req, file, cb) => cb(null, file.mimetype.startsWith("image/")) });
@@ -41,5 +50,5 @@ const uploadImages = (req, res, next) => {
     return next();
   });
 };
-router.post("/", authenticate, requireVerifiedMobile, requireCloudinaryConfig, uploadImages, createProperty);
+router.post("/", authenticate, requireCloudinaryConfig, uploadImages, createProperty);
 module.exports = router;

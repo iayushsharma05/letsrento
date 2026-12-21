@@ -54,6 +54,20 @@ const markAllRead = async (req, res) => {
   }
 };
 
+const clearNotifications = async (req, res) => {
+  try {
+    const result = await Notification.deleteMany({ recipient: req.auth.userId });
+    return res.json({
+      success: true,
+      deletedCount: result.deletedCount || 0,
+      message: "Your notifications were cleared.",
+    });
+  } catch (error) {
+    console.error("Notification clear failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not clear your notifications." });
+  }
+};
+
 const savePushSubscription = async (req, res) => {
   if (!pushConfigured) return res.status(503).json({ success: false, message: "Push notifications are not configured on the server." });
   const { endpoint, keys, expirationTime } = req.body;
@@ -94,4 +108,12 @@ const removePushSubscription = async (req, res) => {
   }
 };
 
-module.exports = { listNotifications, unreadCount, markRead, markAllRead, savePushSubscription, removePushSubscription };
+module.exports = {
+  listNotifications,
+  unreadCount,
+  markRead,
+  markAllRead,
+  clearNotifications,
+  savePushSubscription,
+  removePushSubscription,
+};

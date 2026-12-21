@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const Deal = require("../models/Deal");
 const Message = require("../models/Message");
 const Property = require("../models/Property");
 const User = require("../models/User");
@@ -17,6 +18,24 @@ const userIdFromRequest = (req) => {
   if (!token) throw new Error("Unauthorized");
   if (!process.env.JWT_SECRET) throw new Error("Server authentication is not configured.");
   return jwt.verify(token, process.env.JWT_SECRET).userId;
+};
+
+const notifyInterestedRenters = async (property, owner, type, text, additionalRecipients = []) => {
+  const [senders, recipients, renters] = await Promise.all([
+    Message.distinct("sender", { property: property._id, sender: { $ne: owner } }),
+    Message.distinct("recipient", { property: property._id, recipient: { $ne: owner } }),
+    Deal.distinct("renter", { property: property._id, status: { $in: ["pending", "accepted", "confirmed"] } }),
+  ]);
+  const interestedUsers = [...new Set([...senders, ...recipients, ...renters, ...additionalRecipients].map(String))]
+    .filter((userId) => userId !== String(owner));
+  const results = await Promise.all(interestedUsers.map((recipient) => notifyUser({
+    recipient,
+    actor: owner,
+    property: property._id,
+    type,
+    text,
+  })));
+  return results.every(Boolean);
 };
 
 const listProperties = async (req, res) => {
@@ -223,8 +242,116 @@ const updateProperty = async (req, res) => {
     return res.status(500).json({ success: false, message: "Could not update this property." });
   }
 };
+
+const repostProperty = async (req, res) => {
+  try {
+    const owner = req.auth.userId;
+    const user = await User.findById(owner).select("role activeRole");
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") {
+      return res.status(403).json({ success: false, message: "Switch to owner mode before reposting a property." });
+    }
+
+    const property = await Property.findOneAndUpdate(
+      { _id: req.params.id, owner, isAvailable: false },
+      { $set: { isAvailable: true }, $unset: { bookingStatus: "" } },
+      { new: true }
+    );
+    if (!property) {
+      const ownedProperty = await Property.findOne({ _id: req.params.id, owner }).select("isAvailable");
+      if (!ownedProperty) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+      return res.status(409).json({ success: false, message: "This property is already available." });
+    }
+
+    let notificationWarning;
+    try {
+      const allNotified = await notifyInterestedRenters(
+        property,
+        owner,
+        "property_relisted",
+        `The owner has reposted ${property.title}. It is available again.`
+      );
+      if (!allNotified) notificationWarning = "Property reposted, but some interested users could not be notified.";
+    } catch (error) {
+      console.error("Property repost notification error:", error?.name || "Error");
+      notificationWarning = "Property reposted, but interested users could not be notified.";
+    }
+    return res.json({
+      success: true,
+      property,
+      message: "Property reposted and is available again.",
+      notificationWarning,
+    });
+  } catch (error) {
+    console.error("Property repost error:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not repost this property." });
+  }
+};
+
+const markPropertyBookedOffline = async (req, res) => {
+  try {
+    const owner = req.auth.userId;
+    const user = await User.findById(owner).select("role activeRole");
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") {
+      return res.status(403).json({ success: false, message: "Switch to owner mode before updating a property." });
+    }
+
+    const property = await Property.findOneAndUpdate(
+      { _id: req.params.id, owner, isAvailable: true },
+      { $set: { isAvailable: false, bookingStatus: "booked_offline" } },
+      { new: true }
+    );
+    if (!property) {
+      const ownedProperty = await Property.findOne({ _id: req.params.id, owner }).select("isAvailable");
+      if (!ownedProperty) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+      return res.status(409).json({ success: false, message: "This property is already marked unavailable." });
+    }
+
+    let notificationWarning;
+    try {
+      const outstandingRenters = await Deal.distinct("renter", {
+        property: property._id,
+        status: { $in: ["pending", "accepted"] },
+      });
+      await Deal.updateMany(
+        { property: property._id, status: { $in: ["pending", "accepted"] } },
+        { $set: { status: "rejected", ownerAccepted: false, renterAccepted: false } }
+      );
+      const allNotified = await notifyInterestedRenters(
+        property,
+        owner,
+        "property_booked",
+        `${property.title} has been booked offline and is no longer available.`,
+        outstandingRenters
+      );
+      if (!allNotified) notificationWarning = "Property marked booked offline, but some interested users could not be notified.";
+    } catch (error) {
+      console.error("Offline booking notification error:", error?.name || "Error");
+      notificationWarning = "Property marked booked offline, but interested users could not be notified.";
+    }
+    return res.json({
+      success: true,
+      property,
+      message: "Property marked booked offline.",
+      notificationWarning,
+    });
+  } catch (error) {
+    console.error("Offline booking update failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not mark this property booked offline." });
+  }
+};
+
 const myProperties = async (req, res) => {
   try { const properties = await Property.find({ owner: userIdFromRequest(req) }).sort({ createdAt: -1 }); res.json({ success: true, properties }); }
   catch (error) { res.status(401).json({ success: false, message: "Authentication is required." }); }
 };
-module.exports = { listProperties, getProperty, createProperty, updateProperty, myProperties };
+module.exports = {
+  listProperties,
+  getProperty,
+  createProperty,
+  updateProperty,
+  repostProperty,
+  markPropertyBookedOffline,
+  myProperties,
+};

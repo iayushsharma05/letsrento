@@ -15,20 +15,19 @@ const Login = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  const rememberRedirect = () => {
+    const postAuthRedirect = searchParams.get("redirect");
+    if (postAuthRedirect?.startsWith("/") && !postAuthRedirect.startsWith("//")) {
+      sessionStorage.setItem("letsrento_post_auth_redirect", postAuthRedirect);
+    }
+  };
+
   const onSubmit = async (data) => {
     try {
       setLoading(true);
+      rememberRedirect();
       const postAuthRedirect = searchParams.get("redirect");
-      if (postAuthRedirect?.startsWith("/") && !postAuthRedirect.startsWith("//")) {
-        sessionStorage.setItem("letsrento_post_auth_redirect", postAuthRedirect);
-      }
       const response = await loginUser(data);
-      if (response.requiresOtp) {
-        sessionStorage.setItem("letsrento_verification_token", response.verificationToken);
-        sessionStorage.setItem("letsrento_verification_mobile", response.mobile || "");
-        navigate("/verify-account", { replace: true });
-        return;
-      }
       signIn(response.user, response.token);
       toast.success(response.message);
       if (!response.needsProfile) sessionStorage.removeItem("letsrento_post_auth_redirect");
@@ -48,16 +47,8 @@ const Login = () => {
     try {
       setLoading(true);
       const postAuthRedirect = searchParams.get("redirect");
-      if (postAuthRedirect?.startsWith("/") && !postAuthRedirect.startsWith("//")) {
-        sessionStorage.setItem("letsrento_post_auth_redirect", postAuthRedirect);
-      }
+      rememberRedirect();
       const response = await googleSignIn(credential);
-      if (response.requiresOtp) {
-        sessionStorage.setItem("letsrento_verification_token", response.verificationToken);
-        sessionStorage.setItem("letsrento_verification_mobile", response.mobile || "");
-        navigate("/verify-account", { replace: true });
-        return;
-      }
       signIn(response.user, response.token);
       toast.success(response.message);
       if (!response.needsProfile) sessionStorage.removeItem("letsrento_post_auth_redirect");

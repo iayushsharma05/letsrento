@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
-import { createProperty, getMyProperties } from "../services/propertyApi";
+import { bookPropertyOffline, createProperty, getMyProperties, repostProperty } from "../services/propertyApi";
 import { reverseGeocode, searchLocations } from "../services/location";
 import { useAuth } from "../context/AuthContext";
 
@@ -35,6 +35,36 @@ const emptyForm = {
   description: "",
 };
 
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+
+const compressImage = async (file) => {
+  const bitmap = await createImageBitmap(file);
+  try {
+    for (let maxDimension = 2560; maxDimension >= 640; maxDimension = Math.floor(maxDimension * 0.8)) {
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Image compression is not supported by this browser.");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      for (let quality = 0.85; quality >= 0.45; quality -= 0.1) {
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (blob && blob.size < MAX_IMAGE_SIZE_BYTES) {
+          const name = file.name.replace(/\.[^.]+$/, "") || "property-image";
+          return new File([blob], `${name}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
+        }
+      }
+    }
+  } finally {
+    bitmap.close();
+  }
+  throw new Error(`${file.name} could not be compressed below 5 MB. Please choose a smaller image.`);
+};
+
 export const OwnerProperties = ({ mode = "listings" }) => {
   const { user } = useAuth();
   const [properties, setProperties] = useState([]);
@@ -47,6 +77,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [locationStatus, setLocationStatus] = useState("Search for the property address or detect its location.");
   const [loadingListings, setLoadingListings] = useState(true);
   const [publishing, setPublishing] = useState(false);
+  const [compressingImages, setCompressingImages] = useState(false);
+  const [repostingId, setRepostingId] = useState("");
+  const [bookingOfflineId, setBookingOfflineId] = useState("");
   const [previewImage, setPreviewImage] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
@@ -84,6 +117,30 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
   const update = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  };
+
+  const handleImageSelection = async (event) => {
+    const selectedFiles = [...event.target.files].slice(0, 5);
+    event.target.value = "";
+    const oversizedFiles = selectedFiles.filter((file) => file.size >= MAX_IMAGE_SIZE_BYTES);
+    if (!oversizedFiles.length) {
+      setFiles(selectedFiles);
+      return;
+    }
+
+    const toastId = toast.loading("An image is over 5 MB. Compressing selected images...");
+    setCompressingImages(true);
+    try {
+      const compressedFiles = await Promise.all(selectedFiles.map((file) => (
+        file.size >= MAX_IMAGE_SIZE_BYTES ? compressImage(file) : file
+      )));
+      setFiles(compressedFiles);
+      toast.success(`${oversizedFiles.length} image(s) compressed to under 5 MB.`, { id: toastId });
+    } catch (error) {
+      toast.error(error.message || "Could not compress the selected image.", { id: toastId });
+    } finally {
+      setCompressingImages(false);
+    }
   };
 
   const applyLocation = (result) => {
@@ -169,6 +226,38 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       : [...current, amenity]);
   };
 
+  const handleRepost = async (propertyId) => {
+    try {
+      setRepostingId(propertyId);
+      const result = await repostProperty(propertyId);
+      setProperties((current) => current.map((property) => property._id === propertyId
+        ? { ...property, ...result.property }
+        : property));
+      toast.success(result.message);
+      if (result.notificationWarning) toast.error(result.notificationWarning);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not repost this property.");
+    } finally {
+      setRepostingId("");
+    }
+  };
+
+  const handleBookOffline = async (propertyId) => {
+    try {
+      setBookingOfflineId(propertyId);
+      const result = await bookPropertyOffline(propertyId);
+      setProperties((current) => current.map((property) => property._id === propertyId
+        ? { ...property, ...result.property }
+        : property));
+      toast.success(result.message);
+      if (result.notificationWarning) toast.error(result.notificationWarning);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not mark this property booked offline.");
+    } finally {
+      setBookingOfflineId("");
+    }
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     if (!isOwnerMode) return toast.error("Switch to owner mode from your profile before posting.");
@@ -207,7 +296,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
 
   const postForm = (
     <form className="property-form post-property-form" onSubmit={submit}>
-      <fieldset disabled={publishing}>
+      <fieldset disabled={publishing || compressingImages}>
         <label>
           Property title
           <input required name="title" value={form.title} onChange={update} placeholder="Sunny 2BHK apartment" />
@@ -246,8 +335,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         </div>
         <label>
           Property images
-          <input required type="file" accept="image/*" multiple onChange={(event) => setFiles([...event.target.files].slice(0, 5))} />
-          <small>{files.length ? `${files.length} image(s) selected` : "Upload up to 5 images (max 5 MB each)"}</small>
+          <input required type="file" accept="image/*" multiple onChange={handleImageSelection} />
+          <small>{files.length ? `${files.length} image(s) selected` : "Upload up to 5 images. Each must be under 5 MB; larger images are automatically compressed."}</small>
         </label>
         <section className="map-location-editor" aria-labelledby="map-location-title">
           <div className="d-flex justify-content-between align-items-start gap-2">
@@ -386,6 +475,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                     <div>
                       <span className="property-city">{property.locality || property.city}</span>
                       <h3>{property.title}</h3>
+                      <span className={`badge ${property.isAvailable ? "text-bg-success" : "text-bg-secondary"}`}>
+                        {property.isAvailable ? "Available" : property.bookingStatus === "booked_offline" ? "Booked offline" : "Already booked"}
+                      </span>
                     </div>
                     <strong className="my-property-price">₹{Number(property.rent).toLocaleString("en-IN")}<small> / month</small></strong>
                   </div>
@@ -399,6 +491,16 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                     <Link className="btn btn-outline-primary btn-sm" to={`/seller/properties/${property._id}/edit`}><i className="bi bi-pencil me-1" /> Edit listing</Link>
                     <Link className="btn btn-light btn-sm" to={`/properties/${property._id}`}><i className="bi bi-eye me-1" /> View listing</Link>
                     <Link className="btn btn-light btn-sm" to="/messages/chat" state={{ propertyId: property._id }}><i className="bi bi-chat-dots me-1" /> Messages</Link>
+                    {!property.isAvailable && (
+                      <button type="button" className="btn btn-outline-success btn-sm" disabled={repostingId === property._id} onClick={() => handleRepost(property._id)}>
+                        <i className="bi bi-arrow-repeat me-1" /> {repostingId === property._id ? "Reposting…" : "Repost property"}
+                      </button>
+                    )}
+                    {property.isAvailable && (
+                      <button type="button" className="btn btn-outline-secondary btn-sm" disabled={bookingOfflineId === property._id} onClick={() => handleBookOffline(property._id)}>
+                        <i className="bi bi-house-lock me-1" /> {bookingOfflineId === property._id ? "Updating…" : "Mark booked offline"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </article>

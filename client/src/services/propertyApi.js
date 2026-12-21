@@ -18,5 +18,11 @@ export const getNotifications = async () => (await api.get("/notifications")).da
 export const getUnreadNotificationCount = async () => (await api.get("/notifications/unread-count")).data;
 export const markNotificationRead = async (id) => (await api.patch(`/notifications/${id}/read`)).data;
 export const markAllNotificationsRead = async () => (await api.patch("/notifications/read-all")).data;
+export const clearNotifications = async () => (await api.delete("/notifications")).data;
 export const savePushSubscription = async (subscription) => (await api.post("/notifications/push-subscriptions", subscription)).data;
 export const removePushSubscription = async (endpoint) => (await api.delete("/notifications/push-subscriptions", { data: { endpoint } })).data;
+export const getDonationStatus = async (dealId) => (await api.get(`/payments/deals/${dealId}/donation`)).data;
+export const createDonationOrder = async (dealId, amount) => (await api.post(`/payments/deals/${dealId}/donation`, { amount })).data;
+export const verifyDonationOrder = async (orderId) => (await api.post(`/payments/donations/${encodeURIComponent(orderId)}/verify`)).data;
+export const repostProperty = async (propertyId) => (await api.post(`/properties/${propertyId}/repost`)).data;
+export const bookPropertyOffline = async (propertyId) => (await api.post(`/properties/${propertyId}/book-offline`)).data;

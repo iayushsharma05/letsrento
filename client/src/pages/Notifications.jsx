@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../services/propertyApi";
+import { clearNotifications, getNotifications, markAllNotificationsRead, markNotificationRead } from "../services/propertyApi";
 import { disablePushNotifications, enablePushNotifications, getDevicePushSubscription, isPushSupported } from "../services/pushNotifications";
 
 const iconByType = {
@@ -11,6 +11,9 @@ const iconByType = {
   offer_rejected: "bi-x-circle",
   deal_confirmed: "bi-house-check",
   property_updated: "bi-pencil-square",
+  property_booked: "bi-house-lock",
+  property_relisted: "bi-house-add",
+  donation_received: "bi-heart-fill",
 };
 
 const Notifications = () => {
@@ -18,6 +21,7 @@ const Notifications = () => {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [error, setError] = useState("");
   const [pushStatus, setPushStatus] = useState("checking");
   const [pushSaving, setPushSaving] = useState(false);
@@ -89,12 +93,31 @@ const Notifications = () => {
       toast.error("Could not update notification status.");
     }
 
-    if (notification.property?._id) {
+    if (notification.type === "donation_received") {
+      toast.success(notification.text);
+    } else if (["property_booked", "property_relisted"].includes(notification.type) && notification.property?._id) {
+      navigate(`/properties/${notification.property._id}`);
+    } else if (notification.property?._id) {
       navigate("/messages/chat", {
         state: { propertyId: notification.property._id, participant: notification.actor?._id || "" },
       });
     } else {
       toast.error("This listing is no longer available.");
+    }
+  };
+
+  const handleClearNotifications = async () => {
+    if (!window.confirm("Clear all notifications from your account? This cannot be undone.")) return;
+    try {
+      setClearing(true);
+      await clearNotifications();
+      setNotifications([]);
+      window.dispatchEvent(new Event("letsrento:notifications-updated"));
+      toast.success("Notifications cleared.");
+    } catch (clearError) {
+      toast.error(clearError.response?.data?.message || "Could not clear notifications.");
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -120,7 +143,7 @@ const Notifications = () => {
           <div>
             <p className="text-primary text-uppercase small fw-semibold mb-1">Activity center</p>
             <h1 className="h3 fw-bold mb-0">Notifications</h1>
-            <p className="text-secondary mb-0 mt-1">Messages and rental-offer updates. Enable push on each device to receive alerts when LetsRento is closed.</p>
+            <p className="text-secondary mb-0 mt-1">Messages, booking, offer and donation updates. Enable push on each device to receive alerts when LetsRento is closed.</p>
           </div>
           <div className="d-flex flex-wrap gap-2">
             {isPushSupported() && (
@@ -134,16 +157,17 @@ const Notifications = () => {
                 Mark all as read
               </button>
             )}
+            {notifications.length > 0 && (
+              <button type="button" className="btn btn-outline-danger" disabled={clearing} onClick={handleClearNotifications}>
+                {clearing ? "Clearing…" : "Clear notifications"}
+              </button>
+            )}
           </div>
         </div>
         {pushStatus === "unsupported" && <p className="text-secondary small mb-3">Push notifications are unavailable in this browser or app configuration.</p>}
 
         {error && (
-          <div className="alert alert-warning">
-            {error.includes("Verify your mobile") ? (
-              <>Verify your mobile number to view notifications. <Link to="/verify-account">Verify account</Link>.</>
-            ) : error}
-          </div>
+          <div className="alert alert-warning">{error}</div>
         )}
 
         {loading ? (

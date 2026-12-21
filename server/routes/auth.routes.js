@@ -1,10 +1,28 @@
 const express = require("express");
-
 const router = express.Router();
 const multer = require("multer");
 const { v2: cloudinary } = require("cloudinary");
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
-const requireVerifiedMobile = require("../middleware/verifiedMobile.middleware");
+const authenticate = require("../middleware/auth.middleware");
+const {
+  login,
+  logout,
+  getCurrentUser,
+  selectRole,
+  googleSignIn,
+  switchAccount,
+  refreshSession,
+  updateProfile,
+  updateProfilePicture,
+} = require("../controllers/auth.controller");
+const {
+  sendEmailOtp,
+  verifyEmailOtp,
+  resendEmailOtp,
+  forgotPassword,
+  verifyResetOtp,
+  resetPassword,
+} = require("../controllers/emailAuth.controller");
 
 const cloudinaryConfig = {
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_NAME,
@@ -46,39 +64,21 @@ router.get("/config", (_req, res) => {
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "" });
 });
 
-const {
-
-    signup,
-    login,
-    logout,
-    getCurrentUser,
-    authenticate,
-    selectRole,
-    sendResetOtp,
-    resetPassword,
-    googleSignIn,
-    sendVerificationOtp,
-    verifyAuthOtp,
-    switchAccount,
-    refreshSession,
-    updateProfile,
-    updateProfilePicture
-
-} = require("../controllers/auth.controller");
-
-router.post("/signup", signup);
+router.post("/signup", sendEmailOtp);
+router.post("/send-email-otp", sendEmailOtp);
+router.post("/verify-email-otp", verifyEmailOtp);
+router.post("/resend-email-otp", resendEmailOtp);
 router.post("/login", login);
 router.post("/logout", logout);
-router.get("/me", authenticate, requireVerifiedMobile, getCurrentUser);
-router.patch("/role", authenticate, requireVerifiedMobile, selectRole);
-router.post("/forgot-password", sendResetOtp);
+router.get("/me", authenticate, getCurrentUser);
+router.patch("/role", authenticate, selectRole);
+router.post("/forgot-password", forgotPassword);
+router.post("/verify-reset-otp", verifyResetOtp);
 router.post("/reset-password", resetPassword);
 router.post("/google", googleSignIn);
-router.post("/verification/otp/send", sendVerificationOtp);
-router.post("/verification/otp/verify", verifyAuthOtp);
-router.post("/switch-account", authenticate, requireVerifiedMobile, switchAccount);
+router.post("/switch-account", authenticate, switchAccount);
 router.post("/refresh", refreshSession);
-router.patch("/profile", authenticate, requireVerifiedMobile, updateProfile);
-router.put("/profile/picture", authenticate, requireVerifiedMobile, requireProfilePictureConfig, handleProfilePictureUpload, updateProfilePicture);
+router.patch("/profile", authenticate, updateProfile);
+router.put("/profile/picture", authenticate, requireProfilePictureConfig, handleProfilePictureUpload, updateProfilePicture);
 
 module.exports = router;

@@ -1,46 +1,52 @@
-<<<<<<< HEAD
 # LetsRento
 
 LetsRento is a React/Vite rental marketplace backed by an Express API and MongoDB.
 
 ## Run locally
 
-1. Copy `server/.env.example` to `server/.env` and set your development credentials.
+1. Copy `server/.env.example` to `server/.env` and configure MongoDB, JWT secrets, and a verified Brevo sender.
 2. Copy `client/.env.example` to `client/.env.local`.
-3. Install dependencies and start both development servers:
+3. Install dependencies and start the API and frontend in separate terminals:
 
    ```sh
    npm install --prefix server
    npm install --prefix client
-   npm run dev
+   npm start --prefix server
+   npm run dev --prefix client
    ```
 
 Never commit `.env` or `.env.local` files.
 
-## Deploy to Vercel
+## Email verification
 
-The Vercel configuration builds the Vite client as static output and routes `/api/*` to an Express serverless function. The browser continues to call the same-origin `/api` URL.
+Manual registrations are created only after the user verifies a 6-digit code sent through the Brevo REST API. Codes expire in five minutes, can be resent after 60 seconds, and are limited to five attempts. Password reset uses a separate OTP flow. Existing accounts continue to use their existing password or Google login; profile phone numbers are not treated as verified.
 
-1. Push the project to a Git provider connected to Vercel and import the repository. Use the repository root as the project root; `vercel.json` supplies the install, build, output, and routing settings.
-2. Add the required production environment variables in the Vercel project settings. Keep credentials in Vercel's environment settings, never in source files:
-   - `MONGO_URI`: production MongoDB connection string. Restrict database network access to the hosting provider where possible.
-   - `JWT_SECRET` and `JWT_REFRESH_SECRET`: two different, long random values.
-   - `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`: the Google OAuth web client ID. Add `https://letsrento.vercel.app` to its authorized JavaScript origins.
-   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`: production WhatsApp OTP credentials and sender.
-   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: image upload credentials.
-   - `CLIENT_URL`: optional; set to the deployed origin if using a custom domain. The Vercel deployment and production domain are also accepted automatically.
-   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`: optional email settings if password-reset email is enabled.
-3. Configure the MongoDB network allowlist and Google OAuth origin before testing production authentication.
-4. Deploy to production and check `https://letsrento.vercel.app/api/health`. It returns healthy only after MongoDB connects.
+The API routes are mounted under `/api/auth`:
+
+- `POST /api/auth/send-email-otp`
+- `POST /api/auth/verify-email-otp`
+- `POST /api/auth/resend-email-otp`
+- `POST /api/auth/forgot-password`
+- `POST /api/auth/verify-reset-otp`
+- `POST /api/auth/reset-password`
+
+Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, and a strong random `OTP_HMAC_SECRET` on the backend. In Brevo, verify the sender address (and configure domain authentication where available). Do not expose these values to the frontend. The OTP challenge and password-reset flows use MongoDB transactions, so use a replica set such as MongoDB Atlas.
+
+## Deploy
+
+The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `https://letsrento-backend.onrender.com/api/*` and routes other paths to the Vite SPA, including direct page loads.
+
+1. Import the repository root in Vercel; its configuration defines install, build, output, and rewrites. Set `VITE_GOOGLE_CLIENT_ID` if Google login is enabled.
+2. Deploy the backend to Render using `render.yaml`. Set `MONGO_URI`, distinct long random `JWT_SECRET` and `JWT_REFRESH_SECRET` values, `GOOGLE_CLIENT_ID`, the four Brevo values above, and the existing Cloudinary, VAPID, and Cashfree settings as needed.
+3. Set `CLIENT_URL` to the exact comma-separated frontend origins, including `https://letsrento.vercel.app` and `http://localhost:5173` for local development.
+4. Configure the Google OAuth client with the frontend origins and verify MongoDB network access from Render.
+5. After deployment, check `https://letsrento-backend.onrender.com/api/health`.
 
 ## Production checks
 
-- Confirm `/api/health` returns HTTP 200.
-- Verify signup/login, Google sign-in, and WhatsApp OTP using production credentials.
-- Create a test property and verify Cloudinary image upload and map previews.
-- Test messaging, offers, deal confirmation, accepted-order views, and notification delivery with separate renter and owner accounts.
-- Confirm `.env` files are not tracked or uploaded.
-=======
-# letsrento
-A platform Where You Find Your Home or Make a Money Using Your Own Property. 
->>>>>>> 651e34700e34923b2f5e7308e53bcab87042f064
+- Test a new manual signup with a real authorized Brevo email, then test invalid/expired codes, resend cooldown, duplicate registration, and password reset.
+- Test existing password and Google sign-in, tenant/owner role selection, logout, and refresh after login.
+- Verify provider quota/errors are reported as failures, not successful signup.
+- Test property image uploads, messaging, deals, payments, and notifications with separate accounts.
+
+Do not use production OTP bypasses or claim email delivery was tested without sending a real authorized message.

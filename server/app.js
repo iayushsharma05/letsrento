@@ -9,9 +9,11 @@ const propertyRoutes = require("./routes/property.routes");
 const messageRoutes = require("./routes/message.routes");
 const dealRoutes = require("./routes/deal.routes");
 const notificationRoutes = require("./routes/notification.routes");
+const paymentRoutes = require("./routes/payment.routes");
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.use(express.json());
 app.use(cookieParser());
 
@@ -20,22 +22,13 @@ app.use(
     origin(origin, callback) {
       const configuredOrigins = (process.env.CLIENT_URL || "")
         .split(",")
-        .map((value) => value.trim());
-      const vercelOrigins = [
-        process.env.VERCEL_URL,
-        process.env.VERCEL_BRANCH_URL,
-        process.env.VERCEL_PROJECT_PRODUCTION_URL,
-      ]
-        .filter(Boolean)
-        .map((host) => (host.startsWith("http") ? host : `https://${host}`));
-      const allowed = [
-        ...configuredOrigins,
-        process.env.RENDER_EXTERNAL_URL,
-        ...vercelOrigins,
-      ].filter(Boolean);
+        .map((value) => value.trim())
+        .filter(Boolean);
+      const allowed = configuredOrigins;
       if (!origin || allowed.includes(origin)) return callback(null, true);
       return callback(new Error("Origin is not allowed."));
     },
+    allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   })
 );
@@ -50,6 +43,7 @@ app.use("/api/properties", propertyRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/deals", dealRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/payments", paymentRoutes);
 
 app.use("/api", (_req, res) => res.status(404).json({ success: false, message: "API route not found." }));
 

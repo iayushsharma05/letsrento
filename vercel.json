@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "/api/index?__lr_path=:path*"
+      "destination": "https://letsrento-backend.onrender.com/api/:path*"
     },
     {
       "source": "/:path*",

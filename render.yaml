@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: letsrento
+    name: letsrento-backend
     runtime: node
     plan: free
     buildCommand: npm install --prefix server && npm install --prefix client && npm run build --prefix client
@@ -13,25 +13,37 @@ services:
         value: production
       - key: MONGO_URI
         sync: false
+      - key: CLIENT_URL
+        value: https://letsrento.vercel.app,http://localhost:5173
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
       - key: GOOGLE_CLIENT_ID
         sync: false
-      - key: SMS_PROVIDER
-        value: twilio-whatsapp
-      - key: MOCK_OTP
-        value: "false"
-      - key: TWILIO_ACCOUNT_SID
+      - key: BREVO_API_KEY
         sync: false
-      - key: TWILIO_AUTH_TOKEN
+      - key: BREVO_SENDER_EMAIL
         sync: false
-      - key: TWILIO_WHATSAPP_FROM
+      - key: BREVO_SENDER_NAME
+        value: LetsRento
+      - key: OTP_HMAC_SECRET
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
         sync: false
       - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:notifications@letsrento.com
+      - key: CASHFREE_ENV
+        value: sandbox
+      - key: CASHFREE_APP_ID
+        sync: false
+      - key: CASHFREE_SECRET_KEY
         sync: false

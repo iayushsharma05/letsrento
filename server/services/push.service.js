@@ -13,10 +13,17 @@ if (pushConfigured) {
   );
 }
 
-const sendPushNotification = async ({ recipient, actor, property, title, body }) => {
+const sendPushNotification = async ({ recipient, actor, property, type, title, body }) => {
   if (!pushConfigured) return;
   const subscriptions = await PushSubscription.find({ user: recipient }).lean();
-  const url = `/messages/chat?propertyId=${encodeURIComponent(String(property))}&participant=${encodeURIComponent(String(actor))}`;
+  let url;
+  if (type === "donation_received") {
+    url = "/notifications";
+  } else if (type === "property_booked" || type === "property_relisted") {
+    url = `/properties/${encodeURIComponent(String(property))}`;
+  } else {
+    url = `/messages/chat?propertyId=${encodeURIComponent(String(property))}&participant=${encodeURIComponent(String(actor))}`;
+  }
 
   await Promise.all(subscriptions.map(async (subscription) => {
     try {

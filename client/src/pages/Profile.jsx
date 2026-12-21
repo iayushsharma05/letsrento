@@ -80,7 +80,6 @@ const Profile = () => {
             <div><span>Phone</span><strong>{user?.mobile || user?.phone || "Not set"}</strong></div>
             <div><span>City</span><strong>{user?.city || "Not set"}</strong></div>
             <div><span>Gender</span><strong>{user?.gender || "Not specified"}</strong></div>
-            <div><span>Mobile verification</span><strong>{user?.mobileVerified ? "Verified" : "Not verified"}</strong></div>
             {user?.createdAt && <div><span>Member since</span><strong>{new Date(user.createdAt).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong></div>}
           </div>
 

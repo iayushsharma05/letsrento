@@ -6,7 +6,17 @@ const notificationSchema = new mongoose.Schema({
   property: { type: mongoose.Schema.Types.ObjectId, ref: "Property", required: true },
   type: {
     type: String,
-    enum: ["message_received", "offer_received", "offer_accepted", "offer_rejected", "deal_confirmed", "property_updated"],
+    enum: [
+      "message_received",
+      "offer_received",
+      "offer_accepted",
+      "offer_rejected",
+      "deal_confirmed",
+      "property_updated",
+      "property_booked",
+      "property_relisted",
+      "donation_received",
+    ],
     required: true,
   },
   text: { type: String, trim: true, maxlength: 240, required: true },

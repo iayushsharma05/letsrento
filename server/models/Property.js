@@ -33,6 +33,7 @@ const propertySchema = new mongoose.Schema({
     coordinates: { type: [Number], default: undefined },
   },
   isAvailable: { type: Boolean, default: true },
+  bookingStatus: { type: String, enum: ["booked", "booked_offline"] },
   propertyType: { type: String, enum: ["Home","PG","Flat","Independent House","Apartment","Hostel","Private Room","Shared Room","Studio Apartment","Villa"], default: "Flat" },
   configuration: { type: String, enum: ["1RK","1BHK","2BHK","3BHK","4BHK"] },
   status: { type: String, enum: ["draft","pending","approved","rejected","archived"], default: "approved" },

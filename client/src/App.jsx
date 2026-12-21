@@ -14,7 +14,6 @@ import Inbox from "./pages/Inbox";
 import PropertyDetails from "./pages/PropertyDetails";
 import NotFound from "./pages/NotFound";
 import CompleteProfile from "./pages/CompleteProfile";
-import VerifyAccount from "./pages/VerifyAccount";
 import Notifications from "./pages/Notifications";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
@@ -42,7 +41,6 @@ function App() {
     <Route path="/" element={<Signup />} />
     <Route path="/signup" element={<Signup />} />
     <Route path="/login" element={<Login />} />
-    <Route path="/verify-account" element={<VerifyAccount />} />
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/choose-role" element={<ProtectedRoute><RoleSelection /></ProtectedRoute>} />
     <Route path="/complete-profile" element={<ProtectedRoute><CompleteProfile /></ProtectedRoute>} />

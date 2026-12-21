@@ -169,7 +169,7 @@ const acceptOffer = async (req, res) => {
     const anotherAcceptedOffer = await Deal.exists({
       property: property._id,
       renter: { $ne: renter },
-      status: { $in: ["accepted", "confirmed"] },
+      status: "accepted",
     });
     if (anotherAcceptedOffer) {
       return res.status(409).json({ success: false, message: "Another offer has already been accepted for this property." });
@@ -251,7 +251,7 @@ const confirmDeal = async (req, res) => {
 
     const propertyUpdate = await Property.updateOne(
       { _id: property._id, isAvailable: true },
-      { $set: { isAvailable: false } }
+      { $set: { isAvailable: false, bookingStatus: "booked" } }
     );
     if (propertyUpdate.modifiedCount !== 1) {
       return res.status(409).json({ success: false, message: "This property is no longer available." });
@@ -260,18 +260,47 @@ const confirmDeal = async (req, res) => {
     deal.renterAccepted = true;
     deal.status = "confirmed";
     await deal.save();
-    const notificationCreated = await notifyUser({
-      recipient: property.owner,
-      actor: renter,
-      property: property._id,
-      type: "deal_confirmed",
-      text: "The renter confirmed the accepted offer. The deal is finalized.",
-    });
+    let notificationWarning;
+    try {
+      const [notificationCreated, messageSenders, messageRecipients, otherOffers] = await Promise.all([
+        notifyUser({
+          recipient: property.owner,
+          actor: renter,
+          property: property._id,
+          type: "deal_confirmed",
+          text: "The renter confirmed the accepted offer. The deal is finalized.",
+        }),
+        Message.distinct("sender", { property: property._id, sender: { $nin: [property.owner, renter] } }),
+        Message.distinct("recipient", { property: property._id, recipient: { $nin: [property.owner, renter] } }),
+        Deal.distinct("renter", { property: property._id, renter: { $ne: renter }, status: { $in: ["pending", "accepted"] } }),
+      ]);
+      const otherInterestedUsers = [...new Set([...messageSenders, ...messageRecipients, ...otherOffers].map(String))]
+        .filter((userId) => userId !== String(property.owner) && userId !== String(renter));
+      const bookingNotifications = await Promise.all(otherInterestedUsers.map((recipient) => notifyUser({
+        recipient,
+        actor: renter,
+        property: property._id,
+        type: "property_booked",
+        text: "This property has already been booked by someone else.",
+      })));
+      if (otherOffers.length) {
+        await Deal.updateMany(
+          { property: property._id, renter: { $ne: renter }, status: { $in: ["pending", "accepted"] } },
+          { $set: { status: "rejected", ownerAccepted: false, renterAccepted: false } }
+        );
+      }
+      if (!notificationCreated || bookingNotifications.some((created) => !created)) {
+        notificationWarning = "The deal was confirmed, but some participants could not be notified.";
+      }
+    } catch (error) {
+      console.error("Deal confirmation follow-up failed:", error?.name || "Error");
+      notificationWarning = "The deal was confirmed, but some participants could not be notified.";
+    }
     return res.json({
       success: true,
       deal,
       message: "Deal confirmed. The property is now unavailable.",
-      notificationWarning: notificationCreated ? undefined : "The deal was confirmed, but its notification could not be created.",
+      notificationWarning,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Could not confirm this deal." });

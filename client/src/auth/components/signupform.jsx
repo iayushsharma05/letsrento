@@ -3,9 +3,10 @@ import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { Link, useNavigate } from "react-router-dom";
 import { signupUser } from "../../services/authApi";
-import { googleSignIn } from "../../services/authApi";
+import { googleSignIn, resendEmailOtp, verifyEmailOtp } from "../../services/authApi";
 import GoogleSignInButton from "../../components/GoogleSignInButton";
 import { useAuth } from "../../context/AuthContext";
+import EmailOtpModal from "./EmailOtpModal";
 
 const SignupForm = () => {
   const navigate = useNavigate();
@@ -13,6 +14,9 @@ const SignupForm = () => {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [emailChallenge, setEmailChallenge] = useState(null);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
   const {
     register,
     handleSubmit,
@@ -23,10 +27,10 @@ const SignupForm = () => {
   const onSubmit = async (data) => {
     try {
       setLoading(true);
-      const { terms, ...signupData } = data;
-      const response = await signupUser(signupData);
+      const response = await signupUser(data);
       toast.success(response.message || "Account created successfully");
-      navigate("/login", { replace: true });
+      setEmailChallenge(response);
+      setVerificationError("");
     } catch (error) {
       toast.error(error.response?.data?.message || "Signup failed");
     } finally {
@@ -41,12 +45,6 @@ const SignupForm = () => {
     try {
       setLoading(true);
       const response = await googleSignIn(credential);
-      if (response.requiresOtp) {
-        sessionStorage.setItem("letsrento_verification_token", response.verificationToken);
-        sessionStorage.setItem("letsrento_verification_mobile", response.mobile || "");
-        navigate("/verify-account", { replace: true });
-        return;
-      }
       signIn(response.user, response.token);
       toast.success(response.message);
       navigate(response.redirectTo || "/buyer", { replace: true });
@@ -57,7 +55,40 @@ const SignupForm = () => {
     }
   };
 
+  const verifyRegistrationEmail = async (otp) => {
+    try {
+      setVerifyingEmail(true);
+      setVerificationError("");
+      const response = await verifyEmailOtp(emailChallenge.challengeToken, otp);
+      signIn(response.user, response.token);
+      setEmailChallenge(null);
+      toast.success(response.message);
+      navigate(response.redirectTo || "/choose-role", { replace: true });
+    } catch (error) {
+      const message = error.response?.data?.message || "Could not verify your email.";
+      setVerificationError(message);
+      toast.error(message);
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
+  const resendRegistrationEmail = async () => {
+    try {
+      setVerificationError("");
+      const response = await resendEmailOtp(emailChallenge.challengeToken);
+      toast.success(response.message);
+      return true;
+    } catch (error) {
+      const message = error.response?.data?.message || "Could not resend your verification code.";
+      setVerificationError(message);
+      toast.error(message);
+      return false;
+    }
+  };
+
   return (
+    <>
     <section className="signup-card" aria-labelledby="signup-heading">
       <div className="signup-card__header">
         <div className="signup-card__icon"><i className="bi bi-house-heart-fill" /></div>
@@ -140,7 +171,7 @@ const SignupForm = () => {
         {errors.terms && <p className="field-error terms-error">{errors.terms.message}</p>}
 
         <button type="submit" disabled={loading} className="signup-btn">
-          {loading ? <><span className="spinner-border spinner-border-sm" aria-hidden="true" /> Creating account...</> : <>Create account <i className="bi bi-arrow-right" /></>}
+          {loading ? <><span className="spinner-border spinner-border-sm" aria-hidden="true" /> Sending verification code…</> : <>Create account <i className="bi bi-arrow-right" /></>}
         </button>
       </form>
 
@@ -148,6 +179,18 @@ const SignupForm = () => {
       <div className="d-flex justify-content-center"><GoogleSignInButton onCredential={onGoogleCredential} disabled={loading} /></div>
       <p className="login-prompt">Already have an account? <Link to="/login">Log in</Link></p>
     </section>
+    {emailChallenge && (
+      <EmailOtpModal
+        email={emailChallenge.email}
+        resendAfterSeconds={emailChallenge.resendAfterSeconds}
+        loading={verifyingEmail}
+        errorMessage={verificationError}
+        onVerify={verifyRegistrationEmail}
+        onResend={resendRegistrationEmail}
+        onChangeEmail={() => setEmailChallenge(null)}
+      />
+    )}
+    </>
   );
 };
 

@@ -61,6 +61,26 @@
 .dashboard-page { min-height: calc(100vh - 66px); background: #f7faff; }.dashboard-page h1 { color: var(--ink); font-size: clamp(2rem, 4vw, 3rem); font-weight: 800; letter-spacing: -.06em; }.dashboard-lead { color: var(--muted); }.dashboard-empty { max-width: 650px; padding: 3rem 1.5rem; margin-top: 2.5rem; background: #fff; border: 1px solid var(--line); border-radius: 1.25rem; text-align: center; }.dashboard-empty > i { display: grid; width: 3.5rem; height: 3.5rem; place-items: center; margin: 0 auto 1.2rem; color: var(--primary); background: #eaf1ff; border-radius: 1rem; font-size: 1.5rem; }.dashboard-empty h2 { color: var(--ink); font-size: 1.3rem; font-weight: 800; }.dashboard-empty p { color: var(--muted); }.dashboard-empty .signup-btn { width: max-content; padding: 0 1.2rem; margin: 1.2rem auto 0; }
 @media (max-width: 575.98px) { .login-card, .role-card { padding: 1.65rem 1.15rem; border-radius: 1.15rem; }.role-options { grid-template-columns: 1fr; } }
 
+.email-otp-backdrop { position: fixed; z-index: 1200; inset: 0; display: grid; padding: 1rem; place-items: center; overflow-y: auto; background: rgba(15, 29, 49, .62); backdrop-filter: blur(5px); }
+.email-otp-modal { width: min(100%, 470px); padding: 2rem; background: #fff; border: 1px solid var(--line); border-radius: 1.35rem; box-shadow: 0 28px 80px rgba(10, 28, 57, .28); text-align: center; animation: email-otp-enter .2s ease-out; }
+.email-otp-icon { display: grid; width: 3.4rem; height: 3.4rem; place-items: center; margin: 0 auto 1rem; color: #155eef; background: #eaf1ff; border-radius: 1.1rem; font-size: 1.35rem; }
+.email-otp-modal h2 { margin: 0; color: var(--ink); font-size: 1.65rem; font-weight: 800; letter-spacing: -.05em; }
+.email-otp-recipient { margin: .65rem 0 1.5rem; color: var(--muted); font-size: .88rem; line-height: 1.6; overflow-wrap: anywhere; }
+.email-otp-recipient strong { color: #334760; }
+.email-otp-inputs { display: flex; justify-content: center; gap: .55rem; margin: 0 auto 1.15rem; }
+.email-otp-inputs input { width: 3rem; height: 3.35rem; padding: 0; color: var(--ink); background: #fbfcff; border: 1px solid var(--line); border-radius: .7rem; font-size: 1.35rem; font-weight: 800; text-align: center; outline: 0; transition: border-color .2s, box-shadow .2s; }
+.email-otp-inputs input:focus { border-color: #77a7ff; box-shadow: 0 0 0 .22rem rgba(21,94,239,.12); }
+.email-otp-inputs input:disabled { opacity: .7; }
+.email-otp-error { margin: 0 0 .75rem; color: #d12f3f; font-size: .8rem; }
+.email-otp-submit { width: 100%; }
+.email-otp-resend { min-height: 1.5rem; margin: 1rem 0 .4rem; color: var(--muted); font-size: .82rem; }
+.email-otp-resend strong { color: var(--primary); }
+.email-otp-change, .auth-link-button { padding: .25rem; color: var(--primary); background: transparent; border: 0; font-size: .82rem; font-weight: 700; text-decoration: none; }
+.email-otp-change:hover, .auth-link-button:hover:not(:disabled) { color: #0e45b2; text-decoration: underline; }
+.email-otp-change:disabled, .auth-link-button:disabled { cursor: wait; opacity: .65; }
+@keyframes email-otp-enter { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 420px) { .email-otp-modal { padding: 1.6rem 1rem; }.email-otp-inputs { gap: .35rem; }.email-otp-inputs input { width: 2.65rem; height: 3.05rem; } }
+
 .browse-properties-page { background: #fff; }
 .browse-properties-page > .container { max-width: 1240px; }
 .browse-properties-page > .container > h1 { margin-bottom: 1.25rem; font-size: clamp(1.75rem, 3vw, 2.45rem); letter-spacing: -.045em; }
@@ -428,6 +448,46 @@ html.dark-mode .text-secondary,
 html.dark-mode .text-muted { color: #a4b0c0 !important; }
 html.dark-mode .property-map-frame { border-color: #364357; }
 html.dark-mode .profile-mode-badge { color: #9de0b7; background: #18372a; }
+
+.chat-page { color: #172033; }
+.chat-page .text-secondary,
+.chat-page .text-muted { color: #46566e !important; }
+.chat-page .chat-messages { color: #172033; background: #f7f9fc !important; }
+.chat-page .chat-messages .bg-white.text-dark {
+  color: #172033 !important;
+  background: #fff !important;
+  border-color: #dbe3ee !important;
+}
+.chat-page .chat-messages .text-primary { color: #1555b8 !important; }
+.chat-page .chat-messages .text-muted { color: #53627a !important; }
+
+html.dark-mode .chat-page { color: #f1f5f9; }
+html.dark-mode .chat-page .text-secondary,
+html.dark-mode .chat-page .text-muted { color: #d0d9e6 !important; }
+html.dark-mode .chat-page .chat-messages { color: #f1f5f9; background: #101a29 !important; }
+html.dark-mode .chat-page .chat-messages .bg-white.text-dark {
+  color: #e8eef6 !important;
+  background: #1c293a !important;
+  border-color: #35455d !important;
+}
+html.dark-mode .chat-page .chat-messages .text-primary { color: #91b9ff !important; }
+html.dark-mode .chat-page .chat-messages .text-muted { color: #c3cedd !important; }
+html.dark-mode .chat-page section.bg-success-subtle {
+  color: #f1f5f9;
+  background-color: #173b30 !important;
+}
+html.dark-mode .chat-page section.bg-primary-subtle { background-color: #1a355a !important; }
+html.dark-mode .chat-page .chat-messages + div {
+  color: #e8eef6;
+  background: #151f2e !important;
+  border-color: #364357 !important;
+}
+html.dark-mode .chat-page .chat-messages + div input {
+  color: #f1f5f9;
+  background: #1c293a !important;
+  border-color: #43536b !important;
+}
+html.dark-mode .chat-page .chat-messages + div input::placeholder { color: #aab8ca; }
 
 @media (max-width: 767.98px) {
   .my-property-card { grid-template-columns: 1fr; }

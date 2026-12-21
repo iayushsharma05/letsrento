@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, confirmDeal, createOffer, getConfirmedDealContact, getConversations, getDeal, getMessages, rejectOffer, sendMessage } from "../services/propertyApi";
+import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 
 const getStoredChat = () => {
@@ -26,6 +26,8 @@ const Chat = () => {
   const [participant, setParticipant] = useState(location.state?.participant || searchParticipant || storedChat?.participant || "");
   const [deal, setDeal] = useState(null);
   const [confirmedContact, setConfirmedContact] = useState(null);
+  const [donation, setDonation] = useState(null);
+  const [donationLoading, setDonationLoading] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [offerAmount, setOfferAmount] = useState("");
@@ -46,6 +48,33 @@ const Chat = () => {
         : deal?.status === "pending"
           ? isOwner ? "Offer needs your review" : "Offer sent — waiting for the owner"
           : "No offer yet";
+
+  useEffect(() => {
+    if (!isDealConfirmed || !deal?._id) {
+      setDonation(null);
+      return undefined;
+    }
+
+    let active = true;
+    const orderId = searchParams.get("cashfree_order_id") || searchParams.get("order_id");
+    const loadDonation = orderId
+      ? verifyDonationOrder(orderId)
+      : getDonationStatus(deal._id);
+    loadDonation
+      .then((result) => {
+        if (!active) return;
+        setDonation(result.donation || null);
+        if (result.donation?.status === "paid") {
+          toast.success("Your optional donation was received.");
+          window.dispatchEvent(new Event("letsrento:notifications-updated"));
+        }
+      })
+      .catch((error) => {
+        if (active) toast.error(error.response?.data?.message || "Could not verify donation status.");
+      });
+
+    return () => { active = false; };
+  }, [deal?._id, isDealConfirmed, searchParams]);
 
   useEffect(() => {
     if (!isDealConfirmed) {
@@ -189,6 +218,25 @@ const Chat = () => {
     }
   };
 
+  const handleDonation = async (amount) => {
+    try {
+      setDonationLoading(true);
+      const order = await createDonationOrder(deal._id, amount);
+      setDonation(order.donation || null);
+      const { load: loadCashfree } = await import("@cashfreepayments/cashfree-js");
+      const cashfree = await loadCashfree({ mode: "sandbox" });
+      if (!cashfree) throw new Error("Cashfree checkout could not be loaded. Please try again.");
+      await cashfree.checkout({
+        paymentSessionId: order.paymentSessionId,
+        redirectTarget: "_self",
+      });
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.message || "Could not start donation checkout.");
+    } finally {
+      setDonationLoading(false);
+    }
+  };
+
   const handleOfferDecision = async (accept) => {
     try {
       setUpdatingDeal(true);
@@ -232,7 +280,7 @@ const Chat = () => {
   }
 
   return (
-    <main className="dashboard-page bg-light-subtle min-vh-100">
+    <main className="dashboard-page chat-page bg-light-subtle min-vh-100">
       <div className="container py-5" style={{ maxWidth: "900px" }}>
         
         {/* Header Block */}
@@ -312,6 +360,31 @@ const Chat = () => {
                 <a href={`tel:${confirmedContact.phone}`} className="fw-semibold text-decoration-none">
                   <i className="bi bi-telephone me-1" />{confirmedContact.phone}
                 </a>
+              </div>
+            )}
+
+            {isDealConfirmed && (
+              <div className="mt-3 p-3 bg-white rounded-3 border">
+                <h3 className="h6 fw-bold mb-1"><i className="bi bi-heart text-danger me-1" />Optional donation to LetsRento</h3>
+                <p className="small text-secondary mb-2">A voluntary contribution only; no payment is required to confirm the rental.</p>
+                {donation?.status === "paid" ? (
+                  <p className="text-success fw-semibold mb-0">Thank you. Your ₹{Number(donation.amount).toLocaleString("en-IN")} donation was received.</p>
+                ) : (
+                  <div className="d-flex flex-wrap gap-2">
+                    {(donation?.status === "pending" ? [donation.amount] : [500, 1000, 1500, 2000]).map((amount) => (
+                      <button
+                        key={amount}
+                        type="button"
+                        className="btn btn-outline-primary btn-sm"
+                        disabled={donationLoading}
+                        onClick={() => handleDonation(amount)}
+                      >
+                        {donationLoading ? "Loading…" : donation?.status === "pending" ? `Continue ₹${Number(amount).toLocaleString("en-IN")} donation` : `Donate ₹${Number(amount).toLocaleString("en-IN")}`}
+                      </button>
+                    ))}
+                    {donation?.status === "failed" && <span className="small text-secondary align-self-center">The previous checkout did not complete. You can try again.</span>}
+                  </div>
+                )}
               </div>
             )}
 
