@@ -2,12 +2,10 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const mongoose = require("mongoose");
-// web-push exports immutable methods. Load an isolated transport in this test process.
-const webPush = { ...require("web-push"), sendNotification: async () => { throw new Error("Unexpected push"); } };
-require.cache[require.resolve("web-push")].exports = webPush;
-const keys = webPush.generateVAPIDKeys();
-process.env.VAPID_PUBLIC_KEY = keys.publicKey;
-process.env.VAPID_PRIVATE_KEY = keys.privateKey;
+process.env.MESSAGE_ENCRYPTION_KEY = require("node:crypto").randomBytes(32).toString("hex");
+process.env.VAPID_PUBLIC_KEY = "mock-public";
+process.env.VAPID_PRIVATE_KEY = "mock-private";
+const webPush = require("../services/pushTransport");
 const jwt = require("jsonwebtoken");
 const authenticate = require("../middleware/auth.middleware");
 const Property = require("../models/Property");
@@ -16,7 +14,7 @@ const Message = require("../models/Message");
 const Notification = require("../models/Notification");
 const PushSubscription = require("../models/PushSubscription");
 const { listProperties, getProperty } = require("../controllers/property.controller");
-const { sendMessage, conversations, readConversation, acknowledgeDelivery } = require("../controllers/message.controller");
+const { sendMessage, conversation, conversations, readConversation, acknowledgeDelivery } = require("../controllers/message.controller");
 const { listMyOrders } = require("../controllers/deal.controller");
 const Deal = require("../models/Deal");
 const { streamUpdates, publishUpdate } = require("../services/live.service");
@@ -88,8 +86,8 @@ test("dashboard filters offers and confirmed deals by current role", async (t) =
 test("inbox maps unread counts to the right conversation and tolerates removed listings", async (t) => {
   const id = { property: home, other };
   t.mock.method(Message, "aggregate", async () => [
-    { _id: id, sender: other, lastMessage: "Hello" },
-    { _id: { property: new mongoose.Types.ObjectId(), other }, sender: me },
+    { _id: id, latest: { sender: other, text: "Hello" } },
+    { _id: { property: new mongoose.Types.ObjectId(), other }, latest: { sender: me } },
   ]);
   t.mock.method(Notification, "aggregate", async () => [{ _id: id, count: 3 }]);
   t.mock.method(User, "find", () => query([{ _id: other, firstName: "Test" }]));
@@ -99,6 +97,7 @@ test("inbox maps unread counts to the right conversation and tolerates removed l
   assert.equal(res.body.conversations.length, 1);
   assert.equal(res.body.conversations[0].unread, 3);
   assert.equal(res.body.conversations[0].sentByMe, false);
+  assert.equal(res.body.conversations[0].lastMessage, "Hello");
   const update = t.mock.method(Notification, "updateMany", async () => ({ modifiedCount: 3 }));
   await readConversation(request(), response());
   assert.deepEqual(update.mock.calls[0].arguments[0], {
@@ -169,20 +168,28 @@ test("message delivery wakes the recipient and sender independently of pending p
   streamUpdates({ auth: { ...req.auth, userId: String(other) } }, recipient);
   t.after(() => { sender.emit("close"); recipient.emit("close"); });
   t.mock.method(Property, "findById", () => query({ _id: home, owner: other }));
-  const messageId = new mongoose.Types.ObjectId();
-  t.mock.method(Message, "create", async (message) => ({ ...message, _id: messageId }));
+  const create = t.mock.method(Message, "create", async (message) => new Message(message));
   const saved = t.mock.method(Notification, "create", async () => ({}));
   t.mock.method(PushSubscription, "find", () => query([{ endpoint: "https://push.example.test/", keys: {} }]));
   let finish;
   const pending = new Promise((resolve) => { finish = resolve; });
   const push = t.mock.method(webPush, "sendNotification", () => pending);
-  req.body.text = "Hello";
+  req.body.text = "Private message for the owner";
   const res = response();
   await sendMessage(req, res);
   assert.equal(res.code, 201);
   assert.equal(recipient.lines.at(-1), "data: message_received\n\n");
   assert.equal(sender.lines.at(-1), "data: sent\n\n");
+  const [stored] = create.mock.calls[0].arguments;
+  const messageId = stored._id;
+  assert.ok(stored.encryptedText);
+  assert.equal(stored.text, undefined);
+  assert.ok(!JSON.stringify(stored).includes(req.body.text));
+  assert.equal(res.body.message.text, req.body.text);
+  assert.equal(res.body.message.encryptedText, undefined);
   const [, payload, options] = push.mock.calls[0].arguments;
+  assert.ok(!payload.includes(req.body.text));
+  assert.ok(!JSON.stringify(saved.mock.calls[0].arguments).includes(req.body.text));
   assert.equal(saved.mock.calls[0].arguments[0].messageId, messageId);
   assert.equal(JSON.parse(payload).messageId, String(messageId));
   assert.equal(JSON.parse(payload).url, "/messages/chat?propertyId=" + home + "&participant=" + me);
@@ -191,6 +198,44 @@ test("message delivery wakes the recipient and sender independently of pending p
   recipient.emit("close");
   publishUpdate(other, "read");
   assert.equal(recipient.lines.length, 2);
+
+  const listing = { _id: home, owner: other, title: "Home" };
+  const tenant = { _id: me, firstName: "Tenant" };
+  const row = new Message(stored).toObject();
+  t.mock.method(Message, "find", () => query([row]));
+  t.mock.method(User, "findById", () => query(tenant));
+  const incoming = request();
+  incoming.auth.userId = String(other);
+  incoming.query.participant = String(me);
+  const chat = response();
+  await conversation(incoming, chat);
+  assert.equal(chat.body.messages[0].text, req.body.text);
+  assert.equal(chat.body.messages[0].encryptedText, undefined);
+
+  t.mock.method(Message, "aggregate", async () => [{ _id: { property: home, other: me }, latest: row }]);
+  t.mock.method(Notification, "aggregate", async () => []);
+  t.mock.method(User, "find", () => query([tenant]));
+  t.mock.method(Property, "find", () => query([listing]));
+  const inbox = response();
+  await conversations(incoming, inbox);
+  assert.equal(inbox.body.conversations[0].lastMessage, req.body.text);
+  assert.ok(!JSON.stringify(inbox.body).includes(row.encryptedText));
+});
+
+test("a missing or malformed message key never allows a plaintext write", async (t) => {
+  const key = process.env.MESSAGE_ENCRYPTION_KEY;
+  t.after(() => { process.env.MESSAGE_ENCRYPTION_KEY = key; });
+  const create = t.mock.method(Message, "create", async () => ({}));
+  t.mock.method(Property, "findById", () => query({ _id: home, owner: other }));
+  for (const value of ["", "broken", "x".repeat(64)]) {
+    process.env.MESSAGE_ENCRYPTION_KEY = value;
+    const req = request();
+    req.body.text = "Keep this private";
+    const res = response();
+    await sendMessage(req, res);
+    assert.equal(res.code, 503);
+    assert.equal(create.mock.callCount(), 0);
+  }
 });
 
 test("expired push subscriptions are removed", async (t) => {

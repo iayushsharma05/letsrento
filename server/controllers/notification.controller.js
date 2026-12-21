@@ -38,7 +38,7 @@ const markRead = async (req, res) => {
     const notification = await Notification.findOneAndUpdate(
       { _id: req.params.id, recipient: req.auth.userId },
       { $set: { readAt: new Date() } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!notification) return res.status(404).json({ success: false, message: "Notification not found." });
     return res.json({ success: true, notification });
@@ -90,7 +90,7 @@ const savePushSubscription = async (req, res) => {
           expirationTime: Number.isFinite(expirationTime) ? expirationTime : null,
         },
       },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: "after", runValidators: true }
     );
     return res.json({ success: true, message: "Push notifications enabled for this device." });
   } catch (error) {

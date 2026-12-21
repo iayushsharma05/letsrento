@@ -1,17 +1,7 @@
-const webPush = require("web-push");
+const webPush = require("./pushTransport");
 const PushSubscription = require("../models/PushSubscription");
 
-const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || "";
-const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || "";
-const pushConfigured = Boolean(vapidPublicKey && vapidPrivateKey);
-
-if (pushConfigured) {
-  webPush.setVapidDetails(
-    process.env.VAPID_SUBJECT || "mailto:notifications@letsrento.com",
-    vapidPublicKey,
-    vapidPrivateKey
-  );
-}
+const { pushConfigured } = webPush;
 
 const sendPushNotification = async ({ recipient, actor, property, type, title, body, messageId }) => {
   if (!pushConfigured) return;

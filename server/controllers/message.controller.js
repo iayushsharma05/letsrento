@@ -6,6 +6,21 @@ const User = require("../models/User");
 const Notification = require("../models/Notification");
 const notifyUser = require("../services/notification.service");
 const { publishUpdate } = require("../services/live.service");
+const { messageEncryptionConfigured, encryptMessage, readMessageText } = require("../services/messageEncryption");
+
+function publicMessage(message, text) {
+  const { _id, sender, createdAt, updatedAt, deliveredAt, seenAt } = message;
+  return { _id, sender, text, createdAt, updatedAt, deliveredAt, seenAt };
+}
+
+function preview(message) {
+  try {
+    return readMessageText(message);
+  } catch {
+    // One damaged message must not prevent the user from opening other threads.
+    return "Message unavailable";
+  }
+}
 
 const conversation = async (req, res) => {
   try {
@@ -25,7 +40,9 @@ const conversation = async (req, res) => {
     // A receipt can change a message sent before the last one in the thread.
     if (Number.isFinite(after)) filter.updatedAt = { $gte: new Date(after) };
     const messages = other
-      ? await Message.find(filter).select("text sender createdAt updatedAt deliveredAt seenAt").sort({ createdAt: 1, _id: 1 }).lean()
+      ? await Message.find(filter)
+        .select("text encryptedText property sender recipient createdAt updatedAt deliveredAt seenAt")
+        .sort({ createdAt: 1, _id: 1 }).lean()
       : [];
     const canIdentify = other && !Number.isFinite(after) && (!isOwner || messages.length ||
       await Deal.exists({ property: property._id, renter: other }));
@@ -35,7 +52,7 @@ const conversation = async (req, res) => {
     res.json({
       success: true,
       property: { id: property._id, title: property.title, owner: property.owner, image: property.images?.[0] },
-      participant, messages,
+      participant, messages: messages.map((message) => publicMessage(message, readMessageText(message))),
     });
   } catch {
     res.status(500).json({ success: false, message: "Could not load this conversation." });
@@ -52,10 +69,9 @@ const conversations = async (req, res) => {
         { $sort: { createdAt: -1, _id: -1 } },
         { $group: {
           _id: { property: "$property", other: { $cond: [{ $eq: ["$sender", userId] }, "$recipient", "$sender"] } },
-          lastMessage: { $first: "$text" }, updatedAt: { $first: "$createdAt" }, sender: { $first: "$sender" },
-          deliveredAt: { $first: "$deliveredAt" }, seenAt: { $first: "$seenAt" },
+          latest: { $first: "$$ROOT" },
         } },
-        { $sort: { updatedAt: -1 } },
+        { $sort: { "latest.createdAt": -1, "latest._id": -1 } },
       ]),
       Notification.aggregate([
         { $match: { recipient: userId, type: "message_received", readAt: { $exists: false } } },
@@ -75,11 +91,12 @@ const conversations = async (req, res) => {
       const property = listings.get(String(row._id.property));
       const participant = names.get(String(row._id.other));
       if (!property || !participant) continue;
+      const message = row.latest;
       threads.push({
         propertyId: property._id, propertyTitle: property.title, participant,
-        isOwner: property.owner.equals(userId), sentByMe: row.sender.equals(userId),
-        deliveredAt: row.deliveredAt, seenAt: row.seenAt,
-        lastMessage: row.lastMessage, updatedAt: row.updatedAt, unread: counts.get(key(row._id)) || 0,
+        isOwner: property.owner.equals(userId), sentByMe: message.sender.equals(userId),
+        deliveredAt: message.deliveredAt, seenAt: message.seenAt,
+        lastMessage: preview(message), updatedAt: message.createdAt, unread: counts.get(key(row._id)) || 0,
       });
     }
     res.json({ success: true, conversations: threads });
@@ -141,10 +158,17 @@ const readConversation = async (req, res) => {
 };
 
 const sendMessage = async (req, res) => {
+  if (!messageEncryptionConfigured()) {
+    return res.status(503).json({ success: false, message: "Chat encryption is unavailable. Please try again later." });
+  }
   try {
     const sender = req.auth.userId;
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!text || text.length > 1000) {
+      return res.status(400).json({ success: false, message: "Enter a message of up to 1,000 characters." });
+    }
     const property = await Property.findById(req.params.propertyId).select("owner");
-    if (!property || typeof req.body.text !== "string" || !req.body.text.trim() || req.body.text.trim().length > 1000) return res.status(400).json({ success: false, message: "A message is required." });
+    if (!property) return res.status(404).json({ success: false, message: "Property not found." });
     const recipient = property.owner.toString() === sender ? req.body.recipient : property.owner;
     if (!recipient) return res.status(400).json({ success: false, message: "Choose a renter to reply to." });
     if (property.owner.toString() === sender) {
@@ -160,7 +184,8 @@ const sendMessage = async (req, res) => {
         return res.status(403).json({ success: false, message: "You can only reply to a renter who contacted you about this property." });
       }
     }
-    const message = await Message.create({ property: property._id, sender, recipient, text: req.body.text.trim() });
+    const fields = { _id: new mongoose.Types.ObjectId(), property: property._id, sender, recipient };
+    const message = await Message.create({ ...fields, encryptedText: encryptMessage(fields, text) });
     publishUpdate(sender, "sent");
     const notificationCreated = await notifyUser({
       recipient,
@@ -172,7 +197,7 @@ const sendMessage = async (req, res) => {
     });
     res.status(201).json({
       success: true,
-      message,
+      message: { ...publicMessage(message, text), recipient: message.recipient, property: message.property },
       notificationWarning: notificationCreated ? undefined : "The message was sent, but its notification could not be created.",
     });
   } catch (error) { res.status(500).json({ success: false, message: "Could not send message." }); }

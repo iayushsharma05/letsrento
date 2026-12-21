@@ -1,8 +1,5 @@
 require("dotenv").config({ path: `${__dirname}/.env` });
-require("./config/developmentPush")();
-
-const app = require("./app");
-const connectDB = require("./config/db");
+const loadDevelopmentPushKeys = require("./config/developmentPush");
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.includes("replace-with")) {
   console.error("JWT_SECRET must be configured with a secure random value.");
@@ -15,14 +12,22 @@ if (!process.env.JWT_REFRESH_SECRET || process.env.JWT_REFRESH_SECRET.includes("
 
 const PORT = process.env.PORT || 5000;
 
-connectDB()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`🚀 Server running on port ${PORT}`);
-    });
-  })
-  .catch((error) => {
-    console.error("❌ MongoDB Connection Error");
-    console.error(error.message);
-    process.exit(1);
+async function start() {
+  if (!require("./services/messageEncryption").messageEncryptionConfigured()) {
+    console.warn("Chat sending disabled. Set MESSAGE_ENCRYPTION_KEY to a 64-character hex key.");
+  }
+  await loadDevelopmentPushKeys();
+  // Load the app only after the local keys are available.
+  await require("./services/pushTransport").initialize();
+  const app = require("./app");
+  const connectDB = require("./config/db");
+  await connectDB();
+  app.listen(PORT, () => {
+    console.log(`🚀 Server running on port ${PORT}`);
+  });
+}
+
+start().catch((error) => {
+  console.error("Server startup failed:", error.message);
+  process.exit(1);
 });

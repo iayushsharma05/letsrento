@@ -133,7 +133,7 @@ const sendEmailOtp = async (req, res) => {
     pending = await PendingRegistration.findOneAndUpdate(
       { email: registration.email },
       { $set: challengeData },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true }
     );
 
     try {
@@ -187,7 +187,7 @@ const sendRegistrationOtpAgain = async ({ challengeToken, req, res }) => {
         expiresAt: new Date(now.getTime() + pendingLifetimeMs),
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!updated) return res.status(409).json({ success: false, message: "The verification request changed. Try again." });
   try {
@@ -235,7 +235,7 @@ const resendPasswordResetOtp = async ({ challengeToken, req, res }) => {
       },
       $unset: { resetTokenDigest: "", resetTokenExpiresAt: "", verifiedAt: "" },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!updated) return res.status(409).json({ success: false, message: "The verification request changed. Try again." });
   try {
@@ -308,7 +308,7 @@ const verifyEmailOtp = async (req, res) => {
           attempts: { $lt: 5 },
         },
         { $inc: { attempts: 1 } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (!updated) return res.status(423).json({ success: false, message: "This code is expired or has already been used." });
       return res.status(400).json({
@@ -332,7 +332,7 @@ const verifyEmailOtp = async (req, res) => {
             attempts: { $lt: 5 },
           },
           { $unset: { otpDigest: "" } },
-          { new: true, session }
+          { returnDocument: "after", session }
         );
         if (!consumed) {
           const error = new Error("Verification challenge is no longer available.");
@@ -416,7 +416,7 @@ const forgotPassword = async (req, res) => {
         $set: challengeSet,
         $unset: challengeUnset,
       },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true }
     );
 
     try {
@@ -474,7 +474,7 @@ const verifyResetOtp = async (req, res) => {
           attempts: { $lt: 5 },
         },
         { $inc: { attempts: 1 } },
-        { new: true }
+        { returnDocument: "after" }
       );
       return res.status(400).json({
         success: false,
@@ -508,7 +508,7 @@ const verifyResetOtp = async (req, res) => {
             },
             $unset: { otpDigest: "" },
           },
-          { new: true, session }
+          { returnDocument: "after", session }
         );
         if (!result) return;
         verified = true;
@@ -559,7 +559,7 @@ const resetPassword = async (req, res) => {
           consumedAt: { $exists: false },
         },
         { $set: { consumedAt: now }, $unset: { resetTokenDigest: "" } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
       if (!challenge?.user) return;
       const user = await User.findById(challenge.user).session(session);

@@ -11,6 +11,7 @@ const dealRoutes = require("./routes/deal.routes");
 const notificationRoutes = require("./routes/notification.routes");
 const paymentRoutes = require("./routes/payment.routes");
 const { pushConfigured } = require("./services/push.service");
+const { messageEncryptionConfigured } = require("./services/messageEncryption");
 
 const app = express();
 
@@ -40,6 +41,7 @@ app.get("/api/health", (_req, res) => {
   return res.status(connected ? 200 : 503).json({
     status: connected ? "ok" : "database-unavailable",
     pushConfigured,
+    messageEncryptionConfigured: messageEncryptionConfigured(),
   });
 });
 app.use("/api/auth", authRoutes);

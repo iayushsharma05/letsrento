@@ -132,7 +132,7 @@ const createOffer = async (req, res) => {
           status: "pending",
         },
       },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: "after", runValidators: true }
     );
     const notificationCreated = await notifyUser({
       recipient: property.owner,

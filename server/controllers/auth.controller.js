@@ -70,7 +70,7 @@ const issueSession = async (user, res, existingSessionId) => {
   await RefreshSession.findOneAndUpdate(
     { userId: user._id, sessionId },
     { $set: { tokenHash: await bcrypt.hash(refreshToken, 12), expiresAt: refreshExpiresAt } },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true }
   );
   if (user.refreshTokenHash) {
     await User.updateOne({ _id: user._id }, { $unset: { refreshTokenHash: 1 } });
@@ -366,7 +366,7 @@ const updateProfilePicture = async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.auth.userId,
       { $set: { profilePicture: req.file.path } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
     return res.json({ success: true, user: publicUser(user) });

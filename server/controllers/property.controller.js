@@ -217,7 +217,7 @@ const updateProperty = async (req, res) => {
     const updatedProperty = await Property.findByIdAndUpdate(
       property._id,
       { $set: updates },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     let notificationWarning;
@@ -266,7 +266,7 @@ const repostProperty = async (req, res) => {
     const property = await Property.findOneAndUpdate(
       { _id: req.params.id, owner, isAvailable: false },
       { $set: { isAvailable: true }, $unset: { bookingStatus: "" } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!property) {
       const ownedProperty = await Property.findOne({ _id: req.params.id, owner }).select("isAvailable");
@@ -311,7 +311,7 @@ const markPropertyBookedOffline = async (req, res) => {
     const property = await Property.findOneAndUpdate(
       { _id: req.params.id, owner, isAvailable: true },
       { $set: { isAvailable: false, bookingStatus: "booked_offline" } },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!property) {
       const ownedProperty = await Property.findOne({ _id: req.params.id, owner }).select("isAvailable");

@@ -3,7 +3,7 @@ const messageSchema = new mongoose.Schema({
   property: { type: mongoose.Schema.Types.ObjectId, ref: "Property", required: true },
   sender: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   recipient: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-  text: { type: String, required: true, trim: true, maxlength: 1000 },
+  encryptedText: { type: String, required: true, select: false },
   deliveredAt: Date,
   seenAt: Date,
 }, { timestamps: true });

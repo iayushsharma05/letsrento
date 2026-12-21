@@ -112,7 +112,7 @@ const createDonationOrder = async (req, res) => {
           $set: { status: "creating", cashfreeOrderId, amount, property: context.property._id },
           $unset: { paymentSessionId: "", paidAt: "" },
         },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
       );
       if (!donation) return res.status(409).json({ success: false, message: "A donation is already being processed. Refresh and try again." });
     } else {
@@ -214,7 +214,7 @@ const verifyStoredDonation = async (donation, res, resumeOrigin) => {
       const paidDonation = await Donation.findOneAndUpdate(
         { _id: donation._id, cashfreeOrderId: donation.cashfreeOrderId, status: { $ne: "paid" } },
         { $set: { status: "paid", paidAt: new Date() } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (paidDonation) {
         const notificationCreated = await notifyUser({

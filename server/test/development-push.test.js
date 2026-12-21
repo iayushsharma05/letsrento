@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const webPush = require("web-push");
 const loadDevelopmentPushKeys = require("../config/developmentPush");
 
 function temporaryKeyFile(t) {
@@ -16,24 +15,25 @@ function temporaryKeyFile(t) {
   return file;
 }
 
-test("local Web Push reuses the same keys after restarting with blank settings", (t) => {
+test("local Web Push reuses the same keys after restarting with blank settings", async (t) => {
   const file = temporaryKeyFile(t);
   const first = { NODE_ENV: "development", VAPID_PUBLIC_KEY: "", VAPID_PRIVATE_KEY: "" };
-  loadDevelopmentPushKeys(first, file);
+  await loadDevelopmentPushKeys(first, file);
   assert.ok(first.VAPID_PUBLIC_KEY && first.VAPID_PRIVATE_KEY);
+  const webPush = await import("web-push");
   webPush.setVapidDetails("mailto:test@example.com", first.VAPID_PUBLIC_KEY, first.VAPID_PRIVATE_KEY);
 
   const restarted = { NODE_ENV: "development" };
-  loadDevelopmentPushKeys(restarted, file);
+  await loadDevelopmentPushKeys(restarted, file);
   assert.deepEqual(restarted, first);
 });
 
-test("configured keys take priority and production never loads development keys", (t) => {
+test("configured keys take priority and production never loads development keys", async (t) => {
   const file = temporaryKeyFile(t);
   const production = { NODE_ENV: "production" };
-  loadDevelopmentPushKeys(production, file);
+  await loadDevelopmentPushKeys(production, file);
   assert.equal(fs.existsSync(file), false);
-  loadDevelopmentPushKeys({ NODE_ENV: "development" }, file);
+  await loadDevelopmentPushKeys({ NODE_ENV: "development" }, file);
 
   for (const env of [
     production,
@@ -41,7 +41,7 @@ test("configured keys take priority and production never loads development keys"
     { NODE_ENV: "development", VAPID_PRIVATE_KEY: "partial" },
   ]) {
     const original = { ...env };
-    loadDevelopmentPushKeys(env, file);
+    await loadDevelopmentPushKeys(env, file);
     assert.deepEqual(env, original);
   }
 });
