@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  createOnboardingPhoneVerificationSession,
+  getPhoneVerificationSession,
   resendWhatsAppOtp,
   sendPhoneOtp,
   updateProfile,
@@ -120,7 +120,17 @@ const CompleteProfile = () => {
       setPhoneError("");
       const session = verificationToken
         ? { verificationToken }
-        : await createOnboardingPhoneVerificationSession();
+        : await getPhoneVerificationSession();
+      if (!session.verificationToken) {
+        if (session.user?.isPhoneVerified === true) {
+          setForm((current) => ({ ...current, phone: localNumber(session.user.phone || session.user.mobile) }));
+          updateUser(session.user);
+          setPhoneError("This mobile number is already verified.");
+        } else {
+          setPhoneError("Mobile verification session is unavailable. Sign in again and retry.");
+        }
+        return;
+      }
       setVerificationToken(session.verificationToken);
       const challenge = await sendPhoneOtp(`+91${form.phone}`, "account_verification", {
         verificationToken: session.verificationToken,
@@ -191,6 +201,9 @@ const CompleteProfile = () => {
       <div className="form-field"><label className="auth-label" htmlFor="email">Email address</label><input id="email" name="email" type="email" className="form-control auth-input" value={form.email} readOnly /></div>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" minLength={3} maxLength={30} className="form-control auth-input" value={form.username} onChange={change} required /></div>
+        <div className="form-field"><label className="auth-label" htmlFor="gender">Gender (optional)</label><select id="gender" name="gender" className="form-select auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option></select></div>
+      </div>
+      <div className="form-row">
         <div className="form-field">
           <label className="auth-label" htmlFor="phone">
             {isPhoneVerified ? <>Verified mobile number <VerifiedBadge /></> : "Mobile number"}
@@ -220,9 +233,6 @@ const CompleteProfile = () => {
             </button>}
           {phoneError && !challengeToken && <p id="profile-phone-error" className="whatsapp-auth-error" role="alert">{phoneError}</p>}
         </div>
-      </div>
-      <div className="form-row">
-        <div className="form-field"><label className="auth-label" htmlFor="gender">Gender (optional)</label><select id="gender" name="gender" className="form-select auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option></select></div>
         <div className="form-field"><label className="auth-label" htmlFor="city">Current city</label><input id="city" name="city" className="form-control auth-input" value={form.city} onChange={change} required /></div>
       </div>
       <div>

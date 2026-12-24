@@ -10,6 +10,21 @@ export const verifyPasswordResetOtp = async (challengeToken, otp) =>
 export const resetPassword = async (data) => (await api.post("/auth/reset-password", data)).data;
 export const logoutUser = async () => (await api.post("/auth/logout")).data;
 export const getCurrentUser = async () => (await api.get("/auth/me")).data;
+export const getPhoneVerificationSession = async () => {
+  try {
+    const { data } = await api.get("/auth/me");
+    return { user: data.user };
+  } catch (error) {
+    const verification = error.response?.data;
+    if (error.response?.status === 403 && verification?.verificationRequired && verification.verificationToken) {
+      return {
+        user: verification.user,
+        verificationToken: verification.verificationToken,
+      };
+    }
+    throw error;
+  }
+};
 export const refreshSession = async () => refreshSessionAcrossTabs(null);
 export const switchAccount = async (role) => (await api.post("/auth/switch-account", { role })).data;
 export const updateProfile = async (profile) => (await api.patch("/auth/profile", profile)).data;
@@ -19,8 +34,6 @@ export const updateProfilePicture = async (file) => {
   return (await api.put("/auth/profile/picture", formData, { headers: { "Content-Type": "multipart/form-data" } })).data;
 };
 export const googleSignIn = async (credential) => (await api.post("/auth/google", { credential })).data;
-export const createOnboardingPhoneVerificationSession = async () =>
-  (await api.post("/auth/onboarding/phone-verification", {})).data;
 export const sendPhoneOtp = async (phone, purpose, details = {}) => {
   const { verificationToken, ...requestDetails } = details;
   return (await api.post("/auth/send-whatsapp-otp", { phone, purpose, ...requestDetails }, {

@@ -37,7 +37,7 @@ The API routes are mounted under `/api/auth`:
 - `POST /api/auth/send-whatsapp-otp`
 - `POST /api/auth/verify-whatsapp-otp`
 - `POST /api/auth/resend-whatsapp-otp`
-- `POST /api/auth/onboarding/phone-verification` (issues a restricted verification token for a signed-in, unverified account)
+- `POST /api/auth/onboarding/phone-verification` (restricted token for a signed-in, unverified account)
 - `POST /api/auth/change-phone` (authenticated and reauthenticated number replacement)
 - `POST /api/auth/change-password` (authenticated)
 - `POST /api/auth/logout-all` (revoke every refresh session)
@@ -58,6 +58,7 @@ The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `h
 4. For donations, use Cashfree sandbox credentials and set `CASHFREE_ENV=sandbox`. Set `DONATION_RETURN_ORIGIN=https://letsrento.vercel.app` on the backend, including when testing on a phone. Use the public HTTPS frontend connected to the same backend as checkout. If unset, the first eligible HTTPS origin in `CLIENT_URL` is used. Restart the backend after changing environment variables.
 5. Configure the Google OAuth client with the frontend origins and verify MongoDB network access from Render.
 6. After deployment, check `https://letsrento-backend.onrender.com/api/health` and the Render startup logs for `Connected database: letsrento` and `User model database: letsrento`. The URI is a Render secret and cannot be verified from this repository; confirm these logs before relying on production data.
+7. After authentication-route changes, deploy Render before Vercel. Smoke-test `POST /api/auth/send-whatsapp-otp` with an empty JSON body and expect a validation response (not `404 API route not found`) before redeploying the frontend.
 
 ## Chat encryption
 
