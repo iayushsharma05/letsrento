@@ -8,6 +8,7 @@ import GoogleSignInButton from "../../components/GoogleSignInButton";
 import { useAuth } from "../../context/AuthContext";
 import OtpCodeEntry from "./OtpCodeEntry";
 import PasswordFields from "./PasswordFields";
+import { normalizeIndianPhoneDigits } from "../../utils/phone";
 
 const SignupForm = () => {
   const navigate = useNavigate();
@@ -130,6 +131,10 @@ const SignupForm = () => {
 
   const inputClass = (errorState) => `form-control auth-input${errorState ? " is-invalid" : ""}`;
   const stepNumber = step === "details" ? 1 : step === "phone" ? 2 : 3;
+  const phoneField = register("phone", {
+    required: "Phone number is required",
+    pattern: { value: /^[6-9]\d{9}$/, message: "Enter a valid 10-digit Indian mobile number." },
+  });
 
   return (
     <section className="signup-card" aria-labelledby="signup-heading">
@@ -183,7 +188,19 @@ const SignupForm = () => {
             <label className="auth-label" htmlFor="phone">Mobile number</label>
             <div className="auth-phone-field">
               <span>+91</span>
-              <input id="phone" type="tel" inputMode="numeric" className={inputClass(errors.phone)} placeholder="10-digit mobile number" autoComplete="tel-national" maxLength={10} {...register("phone", { required: "Phone number is required", pattern: { value: /^[6-9]\d{9}$/, message: "Enter a valid 10-digit Indian mobile number." } })} />
+              <input
+                id="phone"
+                type="tel"
+                inputMode="numeric"
+                className={inputClass(errors.phone)}
+                placeholder="10-digit mobile number"
+                autoComplete="tel-national"
+                {...phoneField}
+                onChange={(event) => {
+                  event.currentTarget.value = normalizeIndianPhoneDigits(event.currentTarget.value);
+                  return phoneField.onChange(event);
+                }}
+              />
             </div>
             {errors.phone && <p className="field-error">{errors.phone.message}</p>}
           </div>

@@ -15,11 +15,7 @@ import { LOCATION_STORAGE_KEY } from "../services/location";
 import { BusyLabel } from "../components/LoadingStates";
 import OtpCodeEntry from "../auth/components/OtpCodeEntry";
 import VerifiedBadge from "../components/VerifiedBadge";
-
-const localNumber = (value = "") => {
-  const digits = String(value).replace(/\D/g, "");
-  return (digits.startsWith("91") && digits.length === 12 ? digits.slice(2) : digits).slice(0, 10);
-};
+import { isValidIndianPhoneDigits, normalizeIndianPhoneDigits } from "../utils/phone";
 
 const CompleteProfile = () => {
   const { user, updateUser, signIn } = useAuth();
@@ -34,7 +30,7 @@ const CompleteProfile = () => {
   const isPhoneVerified = user?.isPhoneVerified === true;
   const [form, setForm] = useState({
     firstName: user.firstName || "", lastName: user.lastName || "", email: user.email || "",
-    username: user.username || "", phone: localNumber(user.phone || user.mobile || ""),
+    username: user.username || "", phone: normalizeIndianPhoneDigits(user.phone || user.mobile || ""),
     gender: user.gender === "Prefer not to say" ? "" : user.gender || "", city: user.city || "",
   });
   const [locationStatus, setLocationStatus] = useState(user.city ? "" : "We can use your location to set your city.");
@@ -105,13 +101,13 @@ const CompleteProfile = () => {
   const change = (event) => {
     if (event.target.name === "city") cityEdited.current = true;
     const value = event.target.name === "phone"
-      ? event.target.value.replace(/\D/g, "").slice(0, 10)
+      ? normalizeIndianPhoneDigits(event.target.value)
       : event.target.value;
     setForm((current) => ({ ...current, [event.target.name]: value }));
   };
 
   const requestPhoneOtp = async () => {
-    if (!/^[6-9]\d{9}$/.test(form.phone)) {
+    if (!isValidIndianPhoneDigits(form.phone)) {
       setPhoneError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
@@ -123,7 +119,7 @@ const CompleteProfile = () => {
         : await getPhoneVerificationSession();
       if (!session.verificationToken) {
         if (session.user?.isPhoneVerified === true) {
-          setForm((current) => ({ ...current, phone: localNumber(session.user.phone || session.user.mobile) }));
+          setForm((current) => ({ ...current, phone: normalizeIndianPhoneDigits(session.user.phone || session.user.mobile) }));
           updateUser(session.user);
           setPhoneError("This mobile number is already verified.");
         } else {
@@ -154,7 +150,7 @@ const CompleteProfile = () => {
         "account_verification",
         verificationToken
       );
-      setForm((current) => ({ ...current, phone: localNumber(response.user.phone) }));
+      setForm((current) => ({ ...current, phone: normalizeIndianPhoneDigits(response.user.phone) }));
       setChallengeToken("");
       setVerificationToken("");
       signIn(response.user, response.token);
@@ -216,7 +212,6 @@ const CompleteProfile = () => {
               type="tel"
               inputMode="numeric"
               autoComplete="tel-national"
-              maxLength={10}
               className="form-control auth-input"
               value={form.phone}
               onChange={change}

@@ -4,16 +4,12 @@ import BrandLogo from "../../components/BrandLogo";
 import OtpCodeEntry from "../components/OtpCodeEntry";
 import { useAuth } from "../../context/AuthContext";
 import { resendWhatsAppOtp, sendPhoneOtp, verifyWhatsAppOtp } from "../../services/authApi";
-
-const localNumber = (value = "") => {
-  const digits = String(value).replace(/\D/g, "");
-  return (digits.startsWith("91") && digits.length === 12 ? digits.slice(2) : digits).slice(0, 10);
-};
+import { isValidIndianPhoneDigits, normalizeIndianPhoneDigits } from "../../utils/phone";
 
 const VerifyPhone = () => {
   const { phoneVerification, googleRegistration, beginPhoneVerification, signIn } = useAuth();
   const navigate = useNavigate();
-  const [phone, setPhone] = useState(() => localNumber(phoneVerification?.user?.phone));
+  const [phone, setPhone] = useState(() => normalizeIndianPhoneDigits(phoneVerification?.user?.phone));
   const [challengeToken, setChallengeToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -24,7 +20,7 @@ const VerifyPhone = () => {
   if (!phoneVerification?.token && !googleRegistration?.token) return <Navigate to="/login" replace />;
 
   const requestCode = async () => {
-    if (phone.length !== 10) {
+    if (!isValidIndianPhoneDigits(phone)) {
       setError("Enter a valid 10-digit Indian mobile number.");
       return false;
     }
@@ -104,9 +100,8 @@ const VerifyPhone = () => {
                 type="tel"
                 inputMode="numeric"
                 autoComplete="tel-national"
-                maxLength={10}
                 value={phone}
-                onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                onChange={(event) => setPhone(normalizeIndianPhoneDigits(event.target.value))}
                 placeholder="10-digit mobile number"
                 aria-describedby={error ? "phone-verification-error" : undefined}
               />

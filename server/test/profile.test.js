@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const User = require("../models/User");
 const { publicUser, updateProfile } = require("../controllers/auth.controller");
+const { verifiedPhoneFilters } = require("../validations/profile");
 
 const details = { firstName: "Test", lastName: "User", city: "Bengaluru" };
 const contact = { username: "Test.User", phone: "90000 00000" };
@@ -59,4 +60,24 @@ test("saving a profile cannot claim or replace an unconfirmed email", async (t) 
   assert.equal(result.user.profileComplete, true);
   assert.equal(result.user.accountVerified, false);
   assert.equal(user.isVerified, false);
+});
+
+test("verified phone lookup matches legacy formatting but not a different number", () => {
+  const filters = verifiedPhoneFilters("+919000000000");
+  const matches = (value) => filters.some((filter) => {
+    const condition = filter.phone || filter.mobile || filter.whatsappPhone;
+    return condition.$in?.includes(value) || condition.$regex?.test(value);
+  });
+
+  for (const legacyFormat of [
+    "+919000000000",
+    "9000000000",
+    "919000000000",
+    "+91 90000 00000",
+    "+91 (90000) 00000",
+    "91-90000-00000",
+  ]) {
+    assert.equal(matches(legacyFormat), true, `${legacyFormat} should match`);
+  }
+  assert.equal(matches("+919000000001"), false);
 });

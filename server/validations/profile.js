@@ -22,13 +22,20 @@ const contactFilters = ({ username, phone }) => {
   return [{ username }, { phone: { $in: variants } }, { mobile: { $in: variants } }];
 };
 
+const formattedPhonePattern = (phone) => {
+  const localNumber = String(phone || "").replace(/\D/g, "").slice(-10);
+  const separator = "[\\s().-]*";
+  const localPattern = localNumber.split("").join(separator);
+  const countryPrefix = `(?:\\+?9${separator}1${separator})?`;
+  return new RegExp(`^\\s*${countryPrefix}${localPattern}\\s*$`);
+};
+
 const verifiedPhoneFilters = (phone) => {
   const variants = [phone, phone.slice(3), phone.slice(1)];
-  return [
-    { phone: { $in: variants } },
-    { mobile: { $in: variants } },
-    { whatsappPhone: { $in: variants } },
-  ];
+  const fields = ["phone", "mobile", "whatsappPhone"];
+  const exactMatches = fields.map((field) => ({ [field]: { $in: variants } }));
+  const formattedMatches = fields.map((field) => ({ [field]: { $regex: formattedPhonePattern(phone) } }));
+  return [...exactMatches, ...formattedMatches];
 };
 
 module.exports = { normalizeIndianPhone, validateContact, contactFilters, verifiedPhoneFilters };

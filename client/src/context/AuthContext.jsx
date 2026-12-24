@@ -95,9 +95,12 @@ export const AuthProvider = ({ children }) => {
           setPhoneVerification(null);
           setGoogleRegistration(null);
         } else {
-          localStorage.removeItem(SESSION_KEY);
-          localStorage.removeItem(USER_KEY);
-          setUser(null);
+          try {
+            setUser(JSON.parse(localStorage.getItem(USER_KEY) || "null"));
+          } catch {
+            localStorage.removeItem(USER_KEY);
+            setUser(null);
+          }
         }
       } finally {
         if (active) setIsLoading(false);

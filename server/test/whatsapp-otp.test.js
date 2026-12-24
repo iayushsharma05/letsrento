@@ -9,6 +9,7 @@ const authController = require("../controllers/auth.controller");
 const whatsappAuthService = require("../services/whatsappAuth.service");
 const whatsappOtpService = require("../services/whatsappOtp.service");
 const controller = require("../controllers/whatsappAuth.controller");
+const { verifiedPhoneFilters } = require("../validations/profile");
 
 const testPhone = "+919876543210";
 const challengeToken = "a".repeat(43);
@@ -45,7 +46,8 @@ const makeVerifiedUser = () => new User({
   mobile: testPhone,
   isPhoneVerified: true,
   phoneVerifiedAt: new Date(),
-  authenticationProviders: ["whatsapp"],
+  password: "existing-password-hash",
+  authenticationProviders: ["password", "whatsapp"],
   isVerified: true,
   role: "tenant",
   activeRole: "tenant",
@@ -65,15 +67,9 @@ test("correct OTP signs in a verified account and a consumed challenge cannot be
     return challenge;
   });
   t.mock.method(User, "findOne", async (query) => {
-    assert.deepEqual(query, {
-      _id: user._id,
-      isPhoneVerified: true,
-      $or: [
-        { phone: { $in: [testPhone, "9876543210", "919876543210"] } },
-        { mobile: { $in: [testPhone, "9876543210", "919876543210"] } },
-        { whatsappPhone: { $in: [testPhone, "9876543210", "919876543210"] } },
-      ],
-    });
+    assert.equal(query._id, user._id);
+    assert.equal(query.isPhoneVerified, true);
+    assert.deepEqual(query.$or, verifiedPhoneFilters(testPhone));
     return user;
   });
   const issueSession = t.mock.method(authController, "issueSession", async () => ({ accessToken: "access-token" }));
@@ -85,6 +81,7 @@ test("correct OTP signs in a verified account and a consumed challenge cannot be
   }, first);
   assert.equal(first.body.token, "access-token");
   assert.equal(first.body.user.isPhoneVerified, true);
+  assert.equal(first.body.user.hasPassword, true);
 
   const replay = makeResponse();
   await controller.verifyWhatsAppOtp({
@@ -94,6 +91,44 @@ test("correct OTP signs in a verified account and a consumed challenge cannot be
   assert.equal(replay.statusCode, 400);
   assert.equal(gateway.mock.callCount(), 1);
   assert.equal(issueSession.mock.callCount(), 1);
+});
+
+test("Google-created users can sign in with a mobile code without a password", async (t) => {
+  allowRateLimits(t);
+  const user = new User({
+    _id: "64b000000000000000000005",
+    firstName: "Aarav",
+    lastName: "Sharma",
+    username: "aarav",
+    email: "aarav@example.com",
+    googleId: "google-subject",
+    phone: testPhone,
+    mobile: testPhone,
+    whatsappPhone: testPhone,
+    isPhoneVerified: true,
+    authenticationProviders: ["google", "whatsapp"],
+    role: "tenant",
+    activeRole: "tenant",
+    city: "Pune",
+    profileComplete: true,
+  });
+  const challenge = makeChallenge({ userId: user._id });
+  t.mock.method(WhatsAppOtpChallenge, "findOne", async () => challenge);
+  t.mock.method(WhatsAppOtpChallenge, "findOneAndUpdate", async () => challenge);
+  t.mock.method(whatsappOtpService, "verifyWhatsAppOTP", async () => true);
+  t.mock.method(User, "findOne", async () => user);
+  t.mock.method(authController, "issueSession", async () => ({ accessToken: "google-mobile-session" }));
+  const response = makeResponse();
+
+  await controller.verifyWhatsAppOtp({
+    body: { challengeToken, otp: "482915", purpose: "mobile_login" },
+    ip: "192.0.2.5",
+  }, response);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.token, "google-mobile-session");
+  assert.equal(response.body.user.hasPassword, false);
+  assert.equal(response.body.redirectTo, "/buyer");
 });
 
 test("incorrect codes stop at five attempts and expired challenges are rejected", async (t) => {
@@ -138,6 +173,32 @@ test("resend cooldown is enforced without contacting OpenWA", async (t) => {
   assert.equal(gateway.mock.callCount(), 0);
 });
 
+test("mobile-login resend preserves the challenge and sends a replacement code", async (t) => {
+  allowRateLimits(t);
+  const challenge = makeChallenge({ userId: "64b000000000000000000006", resendAfter: new Date(Date.now() - 1000) });
+  t.mock.method(WhatsAppOtpChallenge, "findOne", async () => challenge);
+  const update = t.mock.method(WhatsAppOtpChallenge, "findOneAndUpdate", async (query, changes) => {
+    assert.equal(query.challengeTokenHash, whatsappAuthService.hashToken(challengeToken));
+    assert.equal(query.resendAfter.$lte instanceof Date, true);
+    assert.equal(changes.$set.attempts, 0);
+    assert.equal(changes.$set.resendAfter instanceof Date, true);
+    return challenge;
+  });
+  const send = t.mock.method(whatsappOtpService, "sendWhatsAppOTP", async (phone) => {
+    assert.equal(phone, testPhone);
+  });
+  const response = makeResponse();
+
+  await controller.resendWhatsAppOtp({
+    body: { challengeToken, purpose: "mobile_login" },
+    ip: "192.0.2.6",
+  }, response);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(update.mock.callCount(), 1);
+  assert.equal(send.mock.callCount(), 1);
+});
+
 test("mobile OTP requests do not reveal account existence or expose gateway secrets", async (t) => {
   allowRateLimits(t);
   const user = makeVerifiedUser();
@@ -176,6 +237,40 @@ test("unknown phone login receives the same generic response without sending an 
   assert.equal(response.statusCode, 202);
   assert.match(response.body.message, /if this number can be used/i);
   assert.equal(send.mock.callCount(), 0);
+});
+
+test("Google accounts with a verified WhatsApp phone receive mobile-login codes", async (t) => {
+  allowRateLimits(t);
+  const user = new User({
+    _id: "64b000000000000000000004",
+    googleId: "google-subject",
+    authenticationProviders: ["google", "whatsapp"],
+    whatsappPhone: "+91 98765 43210",
+    isPhoneVerified: true,
+    role: "tenant",
+  });
+  const challenge = makeChallenge({ userId: user._id });
+  t.mock.method(User, "findOne", async (query) => {
+    assert.equal(query.isPhoneVerified, true);
+    assert.deepEqual(query.$or, verifiedPhoneFilters(testPhone));
+    return user;
+  });
+  t.mock.method(WhatsAppOtpChallenge, "findOneAndUpdate", async (_query, update) => {
+    assert.equal(update.$set.purpose, "mobile_login");
+    assert.equal(String(update.$set.userId), String(user._id));
+    return challenge;
+  });
+  const send = t.mock.method(whatsappOtpService, "sendWhatsAppOTP", async () => {});
+  const response = makeResponse();
+
+  await controller.sendWhatsAppOtp({
+    body: { phone: "9876543210", purpose: "mobile_login" },
+    ip: "192.0.2.4",
+  }, response);
+
+  assert.equal(response.statusCode, 202);
+  assert.ok(response.body.challengeToken);
+  assert.equal(send.mock.callCount(), 1);
 });
 
 test("OpenWA downtime is reported as a failure and challenge data is removed", async (t) => {

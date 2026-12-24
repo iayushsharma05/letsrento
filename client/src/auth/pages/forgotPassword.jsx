@@ -11,6 +11,7 @@ import {
 import { BusyLabel } from "../../components/LoadingStates";
 import OtpCodeEntry from "../components/OtpCodeEntry";
 import PasswordFields from "../components/PasswordFields";
+import { isValidIndianPhoneDigits, normalizeIndianPhoneDigits } from "../../utils/phone";
 import "../auth.css";
 
 const ForgotPassword = () => {
@@ -26,7 +27,7 @@ const ForgotPassword = () => {
 
   const requestCode = async (event) => {
     event.preventDefault();
-    if (!/^[6-9]\d{9}$/.test(phone)) {
+    if (!isValidIndianPhoneDigits(phone)) {
       setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
@@ -123,10 +124,9 @@ const ForgotPassword = () => {
                 type="tel"
                 inputMode="numeric"
                 autoComplete="tel-national"
-                maxLength={10}
                 required
                 value={phone}
-                onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                onChange={(event) => setPhone(normalizeIndianPhoneDigits(event.target.value))}
                 placeholder="10-digit mobile number"
               />
             </div>

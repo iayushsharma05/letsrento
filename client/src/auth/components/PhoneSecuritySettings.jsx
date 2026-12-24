@@ -5,6 +5,7 @@ import { useAuth } from "../../context/AuthContext";
 import GoogleSignInButton from "../../components/GoogleSignInButton";
 import OtpCodeEntry from "./OtpCodeEntry";
 import PasswordFields from "./PasswordFields";
+import { isValidIndianPhoneDigits, normalizeIndianPhoneDigits } from "../../utils/phone";
 import {
   changePassword,
   logoutAllSessions,
@@ -47,7 +48,7 @@ const PhoneSecuritySettings = () => {
   };
 
   const requestPhoneChange = async () => {
-    if (!/^[6-9]\d{9}$/.test(phone)) {
+    if (!isValidIndianPhoneDigits(phone)) {
       setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
@@ -184,7 +185,7 @@ const PhoneSecuritySettings = () => {
               <p className="security-modal-copy">Your current number remains verified until the new number is confirmed.</p>
               <label className="auth-label" htmlFor="new-mobile-number">New mobile number</label>
               <div className="auth-phone-field"><span>+91</span>
-                <input id="new-mobile-number" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10} value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="10-digit mobile number" required />
+                <input id="new-mobile-number" type="tel" inputMode="numeric" autoComplete="tel-national" value={phone} onChange={(event) => setPhone(normalizeIndianPhoneDigits(event.target.value))} placeholder="10-digit mobile number" required />
               </div>
               {error && <p className="whatsapp-auth-error" role="alert">{error}</p>}
               <div className="security-modal-buttons">
