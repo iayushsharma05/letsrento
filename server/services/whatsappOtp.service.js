@@ -13,7 +13,7 @@ function formatPhone(phone) {
 }
 
 async function requestOTP(endpoint, payload) {
-  const baseURL = process.env.OPENWA_BASE_URL;
+  const baseURL = String(process.env.OPENWA_BASE_URL || "").trim().replace(/\/+$/, "");
   const slug = process.env.OPENWA_APP_SLUG;
   const apiKey = process.env.OPENWA_API_KEY;
 

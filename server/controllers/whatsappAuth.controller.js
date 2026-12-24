@@ -124,7 +124,11 @@ const sendFailure = (res, error, operation) => {
   if (error?.status === 429) {
     return res.status(429).json({ success: false, message: "WhatsApp is temporarily rate limiting requests. Try again later." });
   }
-  console.error(`${operation} failed:`, error?.name || "Error");
+  console.error(`${operation} failed:`, {
+    name: error?.name || "Error",
+    status: Number.isInteger(error?.status) ? error.status : undefined,
+    code: typeof error?.cause?.code === "string" ? error.cause.code : undefined,
+  });
   return res.status(503).json({ success: false, message: "WhatsApp verification is temporarily unavailable. Please try again." });
 };
 

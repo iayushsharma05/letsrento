@@ -242,3 +242,28 @@ test("Indian number formats normalize to one OpenWA recipient", () => {
   assert.equal(formatPhone("919876543210"), "919876543210");
   assert.equal(formatPhone("+919876543210"), "919876543210");
 });
+
+test("OpenWA requests trim a trailing slash from the configured base URL", async (t) => {
+  const names = ["OPENWA_BASE_URL", "OPENWA_APP_SLUG", "OPENWA_API_KEY"];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  });
+  process.env.OPENWA_BASE_URL = "https://openwa.example/";
+  process.env.OPENWA_APP_SLUG = "letsrento";
+  process.env.OPENWA_API_KEY = "test-key";
+  const fetch = t.mock.method(global, "fetch", async (url, options) => {
+    assert.equal(url, "https://openwa.example/api/v1/apps/letsrento/send-otp");
+    assert.equal(options.headers["x-api-key"], "test-key");
+    assert.equal(JSON.parse(options.body).phone, "919876543210");
+    return { ok: true, json: async () => ({ ok: true, expiresIn: 300 }) };
+  });
+
+  const result = await whatsappOtpService.sendWhatsAppOTP("+919876543210");
+
+  assert.equal(result.success, true);
+  assert.equal(fetch.mock.callCount(), 1);
+});
