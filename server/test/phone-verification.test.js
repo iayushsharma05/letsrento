@@ -86,6 +86,27 @@ test("protected routes reject regular tokens until phone verification", async (t
   assert.equal(jwt.verify(res.body.verificationToken, process.env.JWT_SECRET).type, "phone_verification");
 });
 
+test("deferred Google accounts can use protected routes before optional phone verification", async (t) => {
+  mockEnvironment(t);
+  const user = { ...testUser().toObject(), phoneVerificationDeferred: true };
+  t.mock.method(User, "findById", () => ({
+    select() {
+      return { lean: async () => user };
+    },
+  }));
+  const accessToken = jwt.sign({ userId: user._id.toString(), sessionVersion: 0 }, process.env.JWT_SECRET);
+  const res = response();
+  let passed = false;
+
+  await authenticate({
+    headers: { authorization: `Bearer ${accessToken}` },
+    method: "GET",
+  }, res, () => { passed = true; });
+
+  assert.equal(passed, true);
+  assert.equal(res.statusCode, 200);
+});
+
 test("the restricted token cannot access protected routes but is scoped to the verification endpoint", async (t) => {
   mockEnvironment(t);
   const user = testUser();

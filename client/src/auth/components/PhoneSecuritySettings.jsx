@@ -141,7 +141,7 @@ const PhoneSecuritySettings = () => {
           <h3 id="phone-security-title">Mobile number</h3>
           <p>{maskPhone(user?.phone)} {user?.isPhoneVerified && <span className="verified-phone-badge"><i className="bi bi-patch-check-fill" /> Verified</span>}</p>
         </div>
-        {!user?.isPhoneVerified && <button type="button" className="auth-link-button" onClick={() => navigate("/verify-mobile")}>Verify Mobile Number</button>}
+        {!user?.isPhoneVerified && <button type="button" className="auth-link-button" onClick={() => navigate("/complete-profile", { state: { fromProfile: true } })}>Verify Mobile Number</button>}
       </div>
 
       <div className="phone-security-actions" aria-label="Account security options">

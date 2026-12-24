@@ -43,6 +43,28 @@ test("normal profile updates cannot add or replace the mobile number", async (t)
   assert.equal(save.mock.callCount(), 0);
 });
 
+test("deferred Google users can complete their profile without adding an unverified phone", async (t) => {
+  const { user, submit, save } = profile(t, {
+    firstName: "Test",
+    lastName: "User",
+    username: "test.user",
+    city: "",
+    phoneVerificationDeferred: true,
+    isPhoneVerified: false,
+  });
+
+  const result = await submit({ ...details, username: "test.user" });
+
+  assert.equal(result.code, 200);
+  assert.equal(result.user.profileComplete, true);
+  assert.equal(result.user.phoneVerificationDeferred, true);
+  assert.equal(result.user.isPhoneVerified, false);
+  assert.equal(user.phone, undefined);
+  assert.equal((await submit({ ...details, username: "test.user", phone: "+919000000000" })).code, 400);
+  assert.equal(user.phone, undefined);
+  assert.equal(save.mock.callCount(), 1);
+});
+
 test("invalid or duplicate details cannot complete a profile", async (t) => {
   const { submit, save } = profile(t, { username: "test.user", phone: "+919000000000", isPhoneVerified: true });
   assert.equal((await submit({ ...details, firstName: "" })).code, 400);

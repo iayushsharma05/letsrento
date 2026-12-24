@@ -5,17 +5,19 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const RefreshSession = require("../models/RefreshSession");
 const PendingRegistration = require("../models/PendingRegistration");
-const WhatsAppOtpChallenge = require("../models/WhatsAppOtpChallenge");
 const { normalizeIndianPhone, validateContact } = require("../validations/profile");
 const { createPhoneVerificationToken } = require("../services/phoneVerification.service");
 const { hasValidCsrfToken } = require("../services/csrf.service");
-const whatsappAuthService = require("../services/whatsappAuth.service");
 
 const publicUser = (user) => {
   const phone = user.phone || user.mobile || "";
+  const username = String(user.username || "").trim().toLowerCase();
+  const validProfileContact = user.phoneVerificationDeferred === true
+    ? /^[a-z0-9._-]{3,30}$/.test(username) && (!phone || Boolean(normalizeIndianPhone(phone)))
+    : !validateContact({ username, phone }).error;
   // Older profiles could be saved without a username or phone number.
   const profileComplete = Boolean(user.profileComplete && user.firstName && user.lastName &&
-    user.city && !validateContact({ username: user.username, phone }).error);
+    user.city && validProfileContact);
   const activeRole = user.activeRole || (user.role === "seller" ? "owner" : user.role === "buyer" ? "tenant" : user.role);
   const roles = user.roles?.length
     ? user.roles
@@ -33,6 +35,7 @@ const publicUser = (user) => {
     isEmailVerified: user.isVerified === true,
     phone,
     isPhoneVerified: user.isPhoneVerified === true,
+    phoneVerificationDeferred: user.phoneVerificationDeferred === true,
     phoneVerifiedAt: user.phoneVerifiedAt || null,
     whatsappPhone: user.isPhoneVerified ? (user.phone || user.whatsappPhone || "") : "",
     whatsappPhoneVerified: user.isPhoneVerified === true,
@@ -137,7 +140,8 @@ const phoneVerificationResponse = (user, res) => res.json({
   message: "Verify your mobile number to finish signing in.",
 });
 
-const requiresPhoneVerification = (user) => user.role !== "admin" && user.isPhoneVerified !== true;
+const requiresPhoneVerification = (user) => user.role !== "admin" &&
+  user.isPhoneVerified !== true && user.phoneVerificationDeferred !== true;
 
 const redirectForUser = (user) => {
   const needsProfile = !user.firstName || !user.lastName || !user.city;
@@ -354,44 +358,17 @@ const googleSignIn = async (req, res) => {
         });
       }
       const fullName = String(payload.name || "").trim().split(/\s+/);
-      const registrationChallengeToken = whatsappAuthService.createChallengeToken();
-      const now = new Date();
-      const pending = await PendingRegistration.findOneAndUpdate(
-        { email, registrationType: "google" },
-        {
-          $set: {
-            email,
-            registrationType: "google",
-            firstName: String(payload.given_name || fullName[0] || "").trim(),
-            lastName: String(payload.family_name || fullName.slice(1).join(" ") || "").trim(),
-            googleId: payload.sub,
-            profilePicture: String(payload.picture || ""),
-            challengeTokenHash: whatsappAuthService.hashToken(registrationChallengeToken),
-            expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
-          },
-          $unset: {
-            phone: "",
-            phoneVerifiedAt: "",
-            registrationTokenHash: "",
-            registrationTokenExpiresAt: "",
-            consumedAt: "",
-          },
-        },
-        { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true }
-      );
-      await WhatsAppOtpChallenge.deleteMany({ pendingRegistrationId: pending._id });
-      return res.json({
-        success: true,
-        registrationRequired: true,
-        registrationChallengeToken,
-        googleUser: {
-          firstName: pending.firstName || "",
-          lastName: pending.lastName || "",
-          email: pending.email,
-          profilePicture: pending.profilePicture || "",
-        },
-        message: "Add and verify a mobile number to finish creating your Google account.",
+      user = new User({
+        email,
+        googleId: payload.sub,
+        firstName: String(payload.given_name || fullName[0] || "").trim(),
+        lastName: String(payload.family_name || fullName.slice(1).join(" ") || "").trim(),
+        profilePicture: String(payload.picture || ""),
+        authenticationProviders: ["google"],
+        isVerified: true,
+        phoneVerificationDeferred: true,
       });
+      await user.save();
     } else {
       if (!user.authenticationProviders?.includes("google")) {
         user.authenticationProviders = [...(user.authenticationProviders || []), "google"];
@@ -561,7 +538,11 @@ const updateProfile = async (req, res) => {
     const account = publicUser(user);
     return res.json({
       success: true,
-      message: account.accountVerified ? "Your profile and mobile number are verified." : "Profile saved. Verify your mobile number to secure your account.",
+      message: account.accountVerified
+        ? "Your profile and mobile number are verified."
+        : user.phoneVerificationDeferred === true && user.isPhoneVerified !== true
+          ? "Profile saved. You can verify your mobile number later from your profile."
+          : "Profile saved. Verify your mobile number to secure your account.",
       user: account,
     });
   } catch (error) {

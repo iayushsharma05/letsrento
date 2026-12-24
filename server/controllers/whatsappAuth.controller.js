@@ -721,6 +721,7 @@ const verifyAccountPhone = async (challenge, tokenHash, now, req) => {
         phone: challenge.phone,
         mobile: challenge.phone,
         isPhoneVerified: true,
+        phoneVerificationDeferred: false,
         phoneVerifiedAt: now,
         whatsappPhone: challenge.phone,
         whatsappPhoneVerifiedAt: now,

@@ -38,6 +38,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
     },
     isPhoneVerified: { type: Boolean, default: false },
+    phoneVerificationDeferred: { type: Boolean, default: false },
     phoneVerifiedAt: { type: Date, default: null },
     legacyProfilePhone: { type: String, trim: true, select: false },
     whatsappPhone: { type: String, trim: true },

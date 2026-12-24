@@ -12,13 +12,12 @@ export const logoutUser = async () => (await api.post("/auth/logout")).data;
 export const getCurrentUser = async () => (await api.get("/auth/me")).data;
 export const getPhoneVerificationSession = async () => {
   try {
-    const { data } = await api.get("/auth/me");
-    return { user: data.user };
+    const { data } = await api.post("/auth/onboarding/phone-verification", {});
+    return { verificationToken: data.verificationToken };
   } catch (error) {
     const verification = error.response?.data;
     if (error.response?.status === 403 && verification?.verificationRequired && verification.verificationToken) {
       return {
-        user: verification.user,
         verificationToken: verification.verificationToken,
       };
     }

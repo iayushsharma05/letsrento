@@ -25,12 +25,12 @@ const authenticate = async (req, res, next) => {
 
   try {
     const user = await User.findById(payload.userId)
-      .select("sessionVersion activeRole role isPhoneVerified firstName lastName email phone mobile")
+      .select("sessionVersion activeRole role isPhoneVerified phoneVerificationDeferred firstName lastName email phone mobile")
       .lean();
     if (!user || Number(payload.sessionVersion || 0) !== Number(user.sessionVersion || 0)) {
       return res.status(401).json({ success: false, message: "Your session has expired. Please log in again." });
     }
-    if (user.role !== "admin" && user.isPhoneVerified !== true) {
+    if (user.role !== "admin" && user.isPhoneVerified !== true && user.phoneVerificationDeferred !== true) {
       const verificationToken = createPhoneVerificationToken(user);
       return res.status(403).json({
         success: false,

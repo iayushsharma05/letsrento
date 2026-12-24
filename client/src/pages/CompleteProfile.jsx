@@ -28,6 +28,7 @@ const CompleteProfile = () => {
   const [verificationToken, setVerificationToken] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
   const isPhoneVerified = user?.isPhoneVerified === true;
+  const canDeferPhoneVerification = user?.phoneVerificationDeferred === true;
   const [form, setForm] = useState({
     firstName: user.firstName || "", lastName: user.lastName || "", email: user.email || "",
     username: user.username || "", phone: normalizeIndianPhoneDigits(user.phone || user.mobile || ""),
@@ -81,13 +82,17 @@ const CompleteProfile = () => {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!isPhoneVerified) {
+    if (!isPhoneVerified && !canDeferPhoneVerification) {
       toast.error("Verify your mobile number before completing your profile.");
       return;
     }
     try {
       setSaving(true);
-      const response = await updateProfile({ ...form, phone: `+91${form.phone}` });
+      const { phone: enteredPhone, ...profileDetails } = form;
+      const response = await updateProfile({
+        ...profileDetails,
+        ...(isPhoneVerified ? { phone: `+91${enteredPhone}` } : {}),
+      });
       updateUser(response.user);
       toast.success(response.message);
       navigate(fromProfile ? "/profile" : "/choose-role", { replace: true });
@@ -155,6 +160,7 @@ const CompleteProfile = () => {
       setVerificationToken("");
       signIn(response.user, response.token);
       toast.success("Mobile number verified.");
+      if (fromProfile) navigate("/profile", { replace: true });
     } catch (error) {
       setPhoneError(error.response?.data?.message || "Could not verify this mobile number.");
     } finally {
@@ -188,7 +194,9 @@ const CompleteProfile = () => {
     <h1>Complete your profile</h1>
     <p>{isPhoneVerified
       ? "Confirm your profile and city. Manage mobile-number changes in account security settings."
-      : "Confirm your profile and verify your mobile number to continue."}</p>
+      : canDeferPhoneVerification
+        ? "Confirm your profile to continue. You can verify your mobile number now or later from your profile."
+        : "Confirm your profile and verify your mobile number to continue."}</p>
     <form className="signup-form" onSubmit={submit}>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="firstName">First name</label><input id="firstName" name="firstName" className="form-control auth-input" value={form.firstName} onChange={change} required /></div>
@@ -217,7 +225,7 @@ const CompleteProfile = () => {
               onChange={change}
               readOnly={isPhoneVerified}
               disabled={!isPhoneVerified && Boolean(challengeToken)}
-              required
+              required={!canDeferPhoneVerification}
               aria-describedby={phoneError ? "profile-phone-error" : undefined}
             />
           </div>
@@ -234,7 +242,7 @@ const CompleteProfile = () => {
         <button type="button" className="btn btn-link p-0" onClick={detectLocation} disabled={detectingLocation || saving}><BusyLabel busy={detectingLocation} label="Detecting location…"><i className="bi bi-geo-alt me-1" />Use my current location</BusyLabel></button>
         {locationStatus && <small className="form-text d-block" role="status">{locationStatus} Location lookup by OpenStreetMap.</small>}
       </div>
-      <button className="signup-btn" disabled={saving || !isPhoneVerified} type="submit"><BusyLabel busy={saving} label="Saving profile…">{fromProfile ? "Save profile" : "Continue"} <i className="bi bi-arrow-right" /></BusyLabel></button>
+      <button className="signup-btn" disabled={saving || (!isPhoneVerified && !canDeferPhoneVerification)} type="submit"><BusyLabel busy={saving} label="Saving profile…">{fromProfile ? "Save profile" : "Continue"} <i className="bi bi-arrow-right" /></BusyLabel></button>
       {fromProfile && <Link className="text-center" to="/profile" replace>Cancel</Link>}
     </form>
     {!isPhoneVerified && challengeToken && <>
@@ -249,7 +257,9 @@ const CompleteProfile = () => {
       />
       <button type="button" className="whatsapp-auth-change mt-3" onClick={editPhone} disabled={phoneLoading}>Edit mobile number</button>
     </>}
-    {!isPhoneVerified && <small className="form-text d-block mt-2">Verify your mobile number before completing your profile.</small>}
+    {!isPhoneVerified && <small className="form-text d-block mt-2">{canDeferPhoneVerification
+      ? "Mobile verification is optional for now. If you skip it, this number will not be saved. Verify later from Profile → Mobile number."
+      : "Verify your mobile number before completing your profile."}</small>}
   </section></main>;
 };
 

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 const { Types } = require("mongoose");
 const Message = require("../models/Message");
-const { encryptMessage, readMessageText } = require("../services/messageEncryption");
+const { messageEncryptionConfigured, encryptMessage, readMessageText } = require("../services/messageEncryption");
 const { encryptHistory } = require("../scripts/encryptMessages");
 
 const key = () => randomBytes(32).toString("hex");
@@ -20,6 +20,16 @@ test("message encryption round-trips Unicode and uses fresh randomness", async (
   assert.equal(message.toObject().text, undefined);
   assert.equal(readMessageText({ ...message.toObject(), seenAt: new Date() }), text);
   await assert.rejects(new Message({ ...fields, text }).validate(), /encryptedText/);
+});
+
+test("Render's generated base64 256-bit key enables message encryption", (t) => {
+  const originalKey = process.env.MESSAGE_ENCRYPTION_KEY;
+  t.after(() => { process.env.MESSAGE_ENCRYPTION_KEY = originalKey; });
+  process.env.MESSAGE_ENCRYPTION_KEY = randomBytes(32).toString("base64");
+
+  assert.equal(messageEncryptionConfigured(), true);
+  const encryptedText = encryptMessage(fields, "Render key works");
+  assert.equal(readMessageText({ ...fields, encryptedText }), "Render key works");
 });
 
 test("changed contents, the wrong participants or key cannot reveal a message", (t) => {

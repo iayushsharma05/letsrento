@@ -197,12 +197,22 @@ test("password reset consumes its token and revokes all refresh sessions", async
   assert.deepEqual(res.cleared.map(({ name }) => name).sort(), ["letsrento_csrf", "letsrento_refresh", "letsrento_session"]);
 });
 
-test("new Google accounts remain pending until mobile verification and cannot email-link", async (t) => {
+test("Google signup creates a profile-completion session and defers phone verification", async (t) => {
+  const previousSecrets = {
+    access: process.env.JWT_SECRET,
+    refresh: process.env.JWT_REFRESH_SECRET,
+  };
   const previousClientId = process.env.GOOGLE_CLIENT_ID;
   process.env.GOOGLE_CLIENT_ID = "test-google-client";
+  process.env.JWT_SECRET = "test-google-access-secret-long-enough";
+  process.env.JWT_REFRESH_SECRET = "test-google-refresh-secret-long-enough";
   t.after(() => {
     if (previousClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
     else process.env.GOOGLE_CLIENT_ID = previousClientId;
+    if (previousSecrets.access === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecrets.access;
+    if (previousSecrets.refresh === undefined) delete process.env.JWT_REFRESH_SECRET;
+    else process.env.JWT_REFRESH_SECRET = previousSecrets.refresh;
   });
   t.mock.method(OAuth2Client.prototype, "verifyIdToken", async () => ({
     getPayload: () => ({
@@ -217,23 +227,20 @@ test("new Google accounts remain pending until mobile verification and cannot em
   t.mock.method(User, "findOne", async () => null);
   t.mock.method(User, "exists", async () => false);
   t.mock.method(PendingRegistration, "findOne", () => ({ select: async () => null }));
-  const pendingUpdate = t.mock.method(PendingRegistration, "findOneAndUpdate", async (_query, update) => ({
-    _id: "pending-google",
-    firstName: update.$set.firstName,
-    lastName: update.$set.lastName,
-    email: update.$set.email,
-    profilePicture: update.$set.profilePicture,
-  }));
-  t.mock.method(WhatsAppOtpChallenge, "deleteMany", async () => ({ deletedCount: 0 }));
+  const saveUser = t.mock.method(User.prototype, "save", async function () { return this; });
+  t.mock.method(RefreshSession, "create", async () => ({}));
   const res = makeResponse();
 
   await authController.googleSignIn({ body: { credential: "google-id-token" } }, res);
 
-  assert.equal(res.body.registrationRequired, true);
-  assert.ok(res.body.registrationChallengeToken);
-  assert.equal(res.body.googleUser.profilePicture, "https://example.test/photo.png");
-  assert.equal(pendingUpdate.mock.callCount(), 1);
-  assert.equal(res.body.token, undefined);
+  assert.equal(res.body.registrationRequired, undefined);
+  assert.equal(typeof res.body.token, "string");
+  assert.equal(res.body.user.profilePicture, "https://example.test/photo.png");
+  assert.equal(res.body.user.isPhoneVerified, false);
+  assert.equal(res.body.user.phoneVerificationDeferred, true);
+  assert.equal(res.body.needsProfile, true);
+  assert.equal(res.body.redirectTo, "/complete-profile");
+  assert.equal(saveUser.mock.callCount(), 1);
 });
 
 test("Indian number formats normalize to one OpenWA recipient", () => {

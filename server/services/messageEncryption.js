@@ -4,13 +4,21 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const PREFIX = "v1.";
 
+function configuredMasterKey() {
+  const configured = process.env.MESSAGE_ENCRYPTION_KEY || "";
+  if (/^[0-9a-f]{64}$/i.test(configured)) return Buffer.from(configured, "hex");
+
+  const decoded = Buffer.from(configured, "base64");
+  return decoded.length === 32 && decoded.toString("base64") === configured ? decoded : null;
+}
+
 function messageEncryptionConfigured() {
-  return /^[0-9a-f]{64}$/i.test(process.env.MESSAGE_ENCRYPTION_KEY || "");
+  return configuredMasterKey() !== null;
 }
 
 function messageKey(id) {
-  if (!messageEncryptionConfigured()) throw new Error("MESSAGE_ENCRYPTION_KEY must be 64 hex characters.");
-  const master = Buffer.from(process.env.MESSAGE_ENCRYPTION_KEY, "hex");
+  const master = configuredMasterKey();
+  if (!master) throw new Error("MESSAGE_ENCRYPTION_KEY must encode exactly 32 bytes.");
   return hkdfSync("sha256", master, String(id), "letsrento/chat/v1", 32);
 }
 
