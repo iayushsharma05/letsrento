@@ -5,6 +5,7 @@ import { getMyOrders, getMyProperties, getConversations, getNotifications, markN
 import { SkeletonRows } from "../components/LoadingStates";
 import { ThreadRow, DealRow, timeLabel, moveDate, chatPath } from "./Threads";
 import { useFeed } from "./useFeed";
+import VerifiedBadge from "../components/VerifiedBadge";
 
 const loadDeals = () => getMyOrders("dashboard");
 
@@ -28,6 +29,7 @@ function Dashboard({ role }) {
     .sort((a, b) => a.moveInDate.localeCompare(b.moveInDate))[0];
   const focus = action || upcoming;
   const activityPath = (item) => {
+    if (item.type === "account_security") return "/profile";
     if (!item.property?._id || item.type === "donation_received") return "/notifications";
     if (item.type.startsWith("property_")) return "/properties/" + item.property._id;
     return chatPath(item.property._id, item.actor?._id);
@@ -46,7 +48,7 @@ function Dashboard({ role }) {
     <div className="lr-home">
       <header className="lr-heading">
         <div><span className="lr-kicker">{owner ? "Owner" : "Tenant"} dashboard</span>
-          <h1>Hi, {user?.firstName || "there"}</h1></div>
+          <h1>Hi, {user?.firstName || "there"} {user?.isPhoneVerified && <VerifiedBadge />}</h1></div>
         <Link className="lr-action lr-primary" to={owner ? "/seller/new-property" : "/properties"}>
           <i className={"bi " + (owner ? "bi-plus-lg" : "bi-search")} />{owner ? "Add listing" : "Find homes"}
         </Link>

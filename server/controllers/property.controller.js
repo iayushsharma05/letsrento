@@ -66,7 +66,7 @@ const listProperties = async (req, res) => {
     if (minRent || maxRent) query.rent = {};
     if (minRent) query.rent.$gte = Number(minRent);
     if (maxRent) query.rent.$lte = Number(maxRent);
-    let properties = await Property.find(query).populate("owner", "firstName lastName").sort({ createdAt: -1 });
+    let properties = await Property.find(query).populate("owner", "firstName lastName isPhoneVerified").sort({ createdAt: -1 });
     const distances = new Map();
     const hasLocationFilter = lat != null || lng != null;
     if (hasLocationFilter) {
@@ -113,7 +113,7 @@ const listProperties = async (req, res) => {
   } catch (error) { res.status(500).json({ success: false, message: "Could not load properties." }); }
 };
 const getProperty = async (req, res) => {
-  const property = await Property.findById(req.params.id).populate("owner", "firstName lastName");
+  const property = await Property.findById(req.params.id).populate("owner", "firstName lastName isPhoneVerified");
   if (!property) return res.status(404).json({ success: false, message: "Property not found." });
   if ((tenantId(req) && String(property.owner?._id) === tenantId(req)) || (property.status && property.status !== "approved")) return res.status(404).json({ success: false, message: "Property not found." });
   await Property.updateOne({ _id: property._id }, { $inc: { views: 1 } });

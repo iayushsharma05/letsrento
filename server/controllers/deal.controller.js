@@ -30,8 +30,8 @@ const listMyOrders = async (req, res) => {
       status: { $in: dashboard ? ["pending", "accepted", "confirmed"] : ["accepted", "confirmed"] },
       ...scope,
     })
-      .populate("renter", "firstName lastName")
-      .populate({ path: "property", select: "title city owner images", populate: { path: "owner", select: "firstName lastName" } })
+      .populate("renter", "firstName lastName isPhoneVerified")
+      .populate({ path: "property", select: "title city owner images", populate: { path: "owner", select: "firstName lastName isPhoneVerified" } })
       .sort({ updatedAt: -1 })
       .lean();
 

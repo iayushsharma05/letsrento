@@ -22,4 +22,13 @@ const contactFilters = ({ username, phone }) => {
   return [{ username }, { phone: { $in: variants } }, { mobile: { $in: variants } }];
 };
 
-module.exports = { validateContact, contactFilters };
+const verifiedPhoneFilters = (phone) => {
+  const variants = [phone, phone.slice(3), phone.slice(1)];
+  return [
+    { phone: { $in: variants } },
+    { mobile: { $in: variants } },
+    { whatsappPhone: { $in: variants } },
+  ];
+};
+
+module.exports = { normalizeIndianPhone, validateContact, contactFilters, verifiedPhoneFilters };

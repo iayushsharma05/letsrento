@@ -47,7 +47,7 @@ const conversation = async (req, res) => {
     const canIdentify = other && !Number.isFinite(after) && (!isOwner || messages.length ||
       await Deal.exists({ property: property._id, renter: other }));
     const participant = canIdentify
-      ? await User.findById(other).select("firstName lastName profilePicture").lean()
+      ? await User.findById(other).select("firstName lastName profilePicture isPhoneVerified").lean()
       : undefined;
     res.json({
       success: true,
@@ -79,7 +79,7 @@ const conversations = async (req, res) => {
       ]),
     ]);
     const [people, properties] = await Promise.all([
-      User.find({ _id: { $in: latest.map((row) => row._id.other) } }).select("firstName lastName profilePicture").lean(),
+      User.find({ _id: { $in: latest.map((row) => row._id.other) } }).select("firstName lastName profilePicture isPhoneVerified").lean(),
       Property.find({ _id: { $in: latest.map((row) => row._id.property) } }).select("title owner").lean(),
     ]);
     const names = new Map(people.map((person) => [String(person._id), person]));

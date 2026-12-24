@@ -74,6 +74,87 @@
 @keyframes email-otp-enter { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @media (max-width: 420px) { .email-otp-modal { padding: 1.6rem 1rem; }.email-otp-inputs { gap: .35rem; }.email-otp-inputs input { width: 2.65rem; height: 3.05rem; } }
 
+.whatsapp-auth { width: 100%; }
+.whatsapp-auth-trigger { display: flex; width: 100%; min-height: 3rem; align-items: center; justify-content: center; gap: .6rem; padding: .65rem 1rem; color: var(--primary); background: var(--card); border: 1px solid var(--teal-line); border-radius: .75rem; font-size: .9rem; font-weight: 750; transition: background .2s, border-color .2s, transform .2s; }
+.whatsapp-auth-trigger i { color: #138a64; font-size: 1.1rem; }
+.whatsapp-auth-trigger:hover { background: var(--seafoam); border-color: var(--primary); transform: translateY(-1px); }
+.whatsapp-auth-panel { position: relative; display: grid; gap: .7rem; padding: 1.2rem; background: var(--canvas); border: 1px solid var(--teal-line); border-radius: 1rem; animation: email-otp-enter .2s ease-out; }
+.whatsapp-auth-panel h2 { margin: 0; color: var(--ink); font-size: 1.15rem; font-weight: 800; }
+.whatsapp-auth-panel .eyebrow { margin: 0; }
+.whatsapp-auth-close { position: absolute; top: .55rem; right: .55rem; display: grid; width: 2rem; height: 2rem; place-items: center; color: var(--muted); background: transparent; border: 0; border-radius: .5rem; }
+.whatsapp-auth-close:hover { color: var(--primary); background: var(--seafoam); }
+.whatsapp-auth-copy { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }
+.whatsapp-auth-copy strong { color: var(--label); }
+.whatsapp-phone-input { display: flex; min-width: 0; height: 3rem; align-items: center; gap: .7rem; padding: 0 .85rem; background: var(--field); border: 1px solid var(--line); border-radius: .7rem; }
+.whatsapp-phone-input:focus-within { border-color: var(--focus); box-shadow: 0 0 0 .22rem rgba(0,121,110,.11); }
+.whatsapp-phone-input > span { padding-right: .7rem; color: var(--label); border-right: 1px solid var(--line); font-size: .9rem; font-weight: 750; }
+.whatsapp-phone-input input { width: 100%; min-width: 0; height: 100%; padding: 0; color: var(--ink); background: transparent; border: 0; outline: 0; font: inherit; font-size: .95rem; letter-spacing: .02em; }
+.whatsapp-phone-input input::placeholder { color: var(--muted); }
+.auth-phone-field { display: flex; min-width: 0; height: 3rem; align-items: center; gap: .7rem; padding: 0 .85rem; background: var(--field); border: 1px solid var(--line); border-radius: .7rem; }
+.auth-phone-field:focus-within { border-color: var(--focus); box-shadow: 0 0 0 .22rem rgba(0,121,110,.11); }
+.auth-phone-field > span { padding-right: .7rem; color: var(--label); border-right: 1px solid var(--line); font-size: .9rem; font-weight: 750; }
+.auth-phone-field input { width: 100%; min-width: 0; height: 100%; padding: 0; color: var(--ink); background: transparent; border: 0; outline: 0; font: inherit; font-size: .95rem; letter-spacing: .02em; }
+.auth-phone-field input::placeholder { color: var(--muted); }
+.whatsapp-auth-submit { width: 100%; margin-top: .25rem; }
+.whatsapp-otp-inputs { display: flex; justify-content: center; gap: .45rem; margin: .3rem 0 .2rem; }
+.whatsapp-otp-inputs input { width: 2.7rem; height: 3rem; padding: 0; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: .65rem; font-size: 1.2rem; font-weight: 800; text-align: center; outline: 0; }
+.whatsapp-otp-inputs input:focus { border-color: var(--focus); box-shadow: 0 0 0 .2rem rgba(0,121,110,.12); }
+.whatsapp-otp-inputs input:disabled { opacity: .7; }
+.whatsapp-auth-error { margin: 0; color: var(--error); font-size: .78rem; line-height: 1.45; }
+.whatsapp-auth-resend { min-height: 1.3rem; margin-top: .15rem; color: var(--muted); font-size: .78rem; text-align: center; }
+.whatsapp-auth-resend strong { color: var(--primary); }
+.whatsapp-auth-change { padding: .15rem; color: var(--primary); background: transparent; border: 0; font-size: .8rem; font-weight: 700; }
+.whatsapp-auth-change:hover:not(:disabled) { text-decoration: underline; }
+.whatsapp-auth-change:disabled { opacity: .65; }
+.whatsapp-auth-privacy { display: flex; align-items: flex-start; gap: .4rem; margin: .15rem 0 0; color: var(--muted); font-size: .72rem; line-height: 1.45; }
+.whatsapp-auth-privacy i { color: var(--primary); }
+.whatsapp-reauth-field { margin-top: .2rem; }
+.whatsapp-plain-input { padding-left: .9rem; }
+.whatsapp-registration-card { width: min(100%, 560px); }
+.whatsapp-registration-name { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.whatsapp-registration-link { padding: 0 1rem; }
+.whatsapp-profile-linking { display: grid; gap: .55rem; padding: 1.2rem 0; margin-top: .3rem; border-top: 1px solid var(--line); }
+.whatsapp-profile-linking h3 { margin: 0; color: var(--ink); font-size: 1rem; font-weight: 800; }
+.whatsapp-profile-linking > p { margin: 0; color: var(--muted); font-size: .83rem; }
+.whatsapp-profile-linking > p strong { color: var(--label); }
+.phone-security-settings { display: grid; gap: 1rem; padding: 1.25rem 0; margin-top: .3rem; border-top: 1px solid var(--line); }
+.phone-security-settings h3 { margin: 0; color: var(--ink); font-size: 1rem; font-weight: 800; }
+.phone-security-settings > div > p { margin: .35rem 0 0; color: var(--muted); font-size: .83rem; }
+.phone-security-settings > div > p strong { color: var(--label); }
+.phone-security-summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.phone-security-summary > div { min-width: 0; }
+.phone-security-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.phone-security-actions button { min-height: 2.25rem; padding: .42rem .75rem; color: var(--primary); background: var(--card); border: 1px solid var(--teal-line); border-radius: .65rem; font-size: .76rem; font-weight: 750; }
+.phone-security-actions button:hover:not(:disabled) { background: var(--seafoam); }
+.phone-security-actions button:disabled { cursor: not-allowed; opacity: .55; }
+.phone-security-actions .is-danger { color: var(--error); border-color: var(--line); }
+.phone-security-password { padding-left: .9rem; }
+.security-modal-backdrop { position: fixed; z-index: 1200; inset: 0; display: grid; padding: 1rem; place-items: center; overflow-y: auto; background: rgba(15, 29, 49, .62); backdrop-filter: blur(5px); }
+.security-modal { position: relative; width: min(100%, 470px); max-height: calc(100vh - 2rem); overflow-y: auto; padding: 2rem; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: 0 28px 80px rgba(10, 28, 57, .28); animation: email-otp-enter .2s ease-out; }
+.security-modal h2 { margin: 0 2rem .8rem 0; color: var(--ink); font-size: 1.45rem; font-weight: 800; letter-spacing: -.04em; }
+.security-modal-copy { margin: 0 0 .35rem; color: var(--muted); font-size: .84rem; line-height: 1.5; }
+.security-modal-copy strong { color: var(--label); }
+.security-modal-close { position: absolute; top: .75rem; right: .75rem; display: grid; width: 2rem; height: 2rem; place-items: center; color: var(--muted); background: transparent; border: 0; border-radius: .5rem; }
+.security-modal-close:hover { color: var(--primary); background: var(--seafoam); }
+.security-modal-buttons { display: flex; justify-content: flex-end; gap: .6rem; }
+.security-modal-buttons > * { flex: 1; }
+.security-plain-input { padding-left: .9rem; }
+.phone-google-reauth { display: grid; justify-items: center; gap: .65rem; }
+.phone-verification-card { width: min(100%, 470px); }
+.verified-phone-badge { display: inline-flex; align-items: center; gap: .22rem; padding: .15rem .45rem; color: #087c72; background: #e1f5f1; border: 1px solid #a8ded5; border-radius: 99px; font-size: .64rem; font-weight: 800; letter-spacing: .01em; vertical-align: middle; white-space: nowrap; }
+.verified-phone-badge i { font-size: .75rem; }
+.profile-identity-copy h2 .verified-phone-badge { margin-left: .25rem; }
+.whatsapp-login-code { padding-top: .8rem; border-top: 1px solid var(--line); }
+.password-strength { display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .7rem; }
+.password-strength__meter { display: flex; flex: 1; gap: .25rem; }
+.password-strength__meter span { height: .24rem; flex: 1; background: var(--line); border-radius: 99px; }
+.password-strength__meter .is-strength-1 { background: #cf5c55; }
+.password-strength__meter .is-strength-2 { background: #e0a43c; }
+.password-strength__meter .is-strength-3 { background: #54a77a; }
+.password-strength__meter .is-strength-4 { background: var(--primary); }
+@media (max-width: 420px) { .security-modal { padding: 1.55rem 1rem; }.phone-security-summary { align-items: flex-start; flex-direction: column; }.security-modal-buttons { flex-direction: column; } }
+@media (max-width: 420px) { .whatsapp-auth-panel { padding: 1rem .75rem; }.whatsapp-otp-inputs { gap: .3rem; }.whatsapp-otp-inputs input { width: 2.35rem; height: 2.8rem; }.whatsapp-registration-name { grid-template-columns: 1fr; } }
+
 .browse-properties-page { background: var(--canvas); }
 .browse-properties-page > .container { max-width: 1240px; }
 .browse-properties-page h1 span { color: var(--primary); white-space: nowrap; }

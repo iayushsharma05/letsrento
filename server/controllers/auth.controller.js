@@ -1,10 +1,15 @@
 const bcrypt = require("bcryptjs");
-const { randomUUID } = require("crypto");
+const { randomUUID, randomBytes } = require("crypto");
 const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const RefreshSession = require("../models/RefreshSession");
-const { validateContact, contactFilters } = require("../validations/profile");
+const PendingRegistration = require("../models/PendingRegistration");
+const WhatsAppOtpChallenge = require("../models/WhatsAppOtpChallenge");
+const { normalizeIndianPhone, validateContact } = require("../validations/profile");
+const { createPhoneVerificationToken } = require("../services/phoneVerification.service");
+const { hasValidCsrfToken } = require("../services/csrf.service");
+const whatsappAuthService = require("../services/whatsappAuth.service");
 
 const publicUser = (user) => {
   const phone = user.phone || user.mobile || "";
@@ -25,13 +30,21 @@ const publicUser = (user) => {
     lastName: user.lastName || "",
     username: user.username || "",
     email: user.email || "",
+    isEmailVerified: user.isVerified === true,
     phone,
+    isPhoneVerified: user.isPhoneVerified === true,
+    phoneVerifiedAt: user.phoneVerifiedAt || null,
+    whatsappPhone: user.isPhoneVerified ? (user.phone || user.whatsappPhone || "") : "",
+    whatsappPhoneVerified: user.isPhoneVerified === true,
+    hasPassword: Boolean(user.password),
+    canReauthenticateWithGoogle: Boolean(user.googleId && user.authenticationProviders?.includes("google")),
+    canReauthenticateWithWhatsApp: Boolean(user.whatsappPhoneVerifiedAt && user.authenticationProviders?.includes("whatsapp")),
     profilePicture: user.profilePicture || "",
     createdAt: user.createdAt,
     gender: user.gender || "",
     city: user.city || "",
     profileComplete,
-    accountVerified: profileComplete && Boolean(user.email && user.isVerified),
+    accountVerified: profileComplete && user.isPhoneVerified === true,
     role: activeRole,
     activeRole,
     roles,
@@ -43,43 +56,88 @@ const sessionCookieOptions = {
   sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
   secure: process.env.NODE_ENV === "production",
 };
-const refreshSessionLifetimeMs = 90 * 24 * 60 * 60 * 1000;
+const refreshSessionLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+const csrfCookieOptions = {
+  httpOnly: false,
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  secure: process.env.NODE_ENV === "production",
+};
 
 const clearAuthCookies = (res) => {
   res.clearCookie("letsrento_session", sessionCookieOptions);
   res.clearCookie("letsrento_refresh", sessionCookieOptions);
+  res.clearCookie("letsrento_csrf", csrfCookieOptions);
 };
 
-const issueSession = async (user, res, existingSessionId) => {
+const issueSession = async (user, res, existingSessionId, expectedTokenHash, authenticatedAt) => {
   if (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET) {
     throw new Error("Token secrets are not configured.");
   }
   const sessionVersion = Number(user.sessionVersion || 0);
   const sessionId = existingSessionId || randomUUID();
-  const refreshExpiresAt = new Date(Date.now() + refreshSessionLifetimeMs);
+  const now = new Date();
+  const authenticationTime = Number(authenticatedAt) || now.getTime();
+  let refreshExpiresAt = new Date(now.getTime() + refreshSessionLifetimeMs);
+  if (existingSessionId) {
+    const current = await RefreshSession.findOne({
+      userId: user._id,
+      sessionId,
+      tokenHash: expectedTokenHash,
+      expiresAt: { $gt: now },
+    });
+    if (!current) {
+      const error = new Error("Refresh token rotation conflict.");
+      error.name = "RefreshRotationError";
+      throw error;
+    }
+    refreshExpiresAt = current.expiresAt;
+  }
+  const remainingLifetimeSeconds = Math.max(1, Math.floor((refreshExpiresAt.getTime() - now.getTime()) / 1000));
   const accessToken = jwt.sign(
-    { userId: user._id.toString(), role: user.activeRole || user.role, sessionVersion },
+    { userId: user._id.toString(), role: user.activeRole || user.role, sessionVersion, authTime: authenticationTime },
     process.env.JWT_SECRET,
     { expiresIn: "15m" }
   );
   const refreshToken = jwt.sign(
-    { userId: user._id.toString(), type: "refresh", sessionVersion, jti: sessionId },
+    { userId: user._id.toString(), type: "refresh", sessionVersion, jti: sessionId, authTime: authenticationTime },
     process.env.JWT_REFRESH_SECRET,
-    { expiresIn: "90d" }
+    { expiresIn: remainingLifetimeSeconds }
   );
-  await RefreshSession.findOneAndUpdate(
-    { userId: user._id, sessionId },
-    { $set: { tokenHash: await bcrypt.hash(refreshToken, 12), expiresAt: refreshExpiresAt } },
-    { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true }
-  );
+  const tokenHash = await bcrypt.hash(refreshToken, 12);
+  if (existingSessionId) {
+    const rotated = await RefreshSession.findOneAndUpdate(
+      { userId: user._id, sessionId, tokenHash: expectedTokenHash, expiresAt: { $gt: now } },
+      { $set: { tokenHash } },
+      { returnDocument: "after" }
+    );
+    if (!rotated) {
+      const error = new Error("Refresh token rotation conflict.");
+      error.name = "RefreshRotationError";
+      throw error;
+    }
+  } else {
+    await RefreshSession.create({ userId: user._id, sessionId, tokenHash, expiresAt: refreshExpiresAt });
+  }
   if (user.refreshTokenHash) {
     await User.updateOne({ _id: user._id }, { $unset: { refreshTokenHash: 1 } });
     user.refreshTokenHash = undefined;
   }
   res.cookie("letsrento_session", accessToken, { ...sessionCookieOptions, maxAge: 15 * 60 * 1000 });
-  res.cookie("letsrento_refresh", refreshToken, { ...sessionCookieOptions, maxAge: refreshSessionLifetimeMs });
-  return { accessToken, refreshToken };
+  res.cookie("letsrento_refresh", refreshToken, { ...sessionCookieOptions, maxAge: remainingLifetimeSeconds * 1000 });
+  const csrfToken = randomBytes(32).toString("base64url");
+  res.cookie("letsrento_csrf", csrfToken, { ...csrfCookieOptions, maxAge: remainingLifetimeSeconds * 1000 });
+  return { accessToken, refreshToken, csrfToken };
 };
+
+const phoneVerificationResponse = (user, res) => res.json({
+  success: true,
+  verificationRequired: true,
+  verificationToken: createPhoneVerificationToken(user),
+  user: publicUser(user),
+  message: "Verify your mobile number to finish signing in.",
+});
+
+const requiresPhoneVerification = (user) => user.role !== "admin" && user.isPhoneVerified !== true;
 
 const redirectForUser = (user) => {
   const needsProfile = !user.firstName || !user.lastName || !user.city;
@@ -100,6 +158,9 @@ const login = async (req, res) => {
   try {
     const identifier = String(req.body.identifier || req.body.email || req.body.username || "").trim().toLowerCase();
     const password = String(req.body.password || "");
+    if (/^[+\d\s().-]+$/.test(identifier) && normalizeIndianPhone(identifier)) {
+      return res.status(400).json({ success: false, message: "Use the mobile one-time code option to sign in with a phone number." });
+    }
     if (!identifier || !password) {
       return res.status(400).json({ success: false, message: "Email/username and password are required." });
     }
@@ -115,6 +176,11 @@ const login = async (req, res) => {
     }
     if (!user.authenticationProviders?.includes("password")) {
       user.authenticationProviders = [...(user.authenticationProviders || []), "password"];
+    }
+    await user.save();
+    if (requiresPhoneVerification(user)) {
+      clearAuthCookies(res);
+      return phoneVerificationResponse(user, res);
     }
     const tokens = await issueSession(user, res);
     const { needsProfile, redirectTo } = redirectForUser(user);
@@ -134,6 +200,9 @@ const login = async (req, res) => {
 
 const logout = async (req, res) => {
   const refreshToken = req.cookies?.letsrento_refresh;
+  if (refreshToken && req.cookies?.letsrento_csrf && !hasValidCsrfToken(req)) {
+    return res.status(403).json({ success: false, message: "The sign-out request could not be verified." });
+  }
   if (refreshToken && process.env.JWT_REFRESH_SECRET) {
     try {
       const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
@@ -167,6 +236,24 @@ const getCurrentUser = async (req, res) => {
   } catch (error) {
     console.error("Current user lookup failed:", error?.name || "Error");
     return res.status(500).json({ success: false, message: "Could not load your account." });
+  }
+};
+
+const logoutAllSessions = async (req, res) => {
+  if (!hasValidCsrfToken(req)) {
+    return res.status(403).json({ success: false, message: "The sign-out request could not be verified." });
+  }
+  try {
+    const user = await User.findById(req.auth.userId);
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    user.sessionVersion = Number(user.sessionVersion || 0) + 1;
+    await user.save();
+    await RefreshSession.deleteMany({ userId: user._id });
+    clearAuthCookies(res);
+    return res.json({ success: true, message: "All sessions have been signed out." });
+  } catch (error) {
+    console.error("Sign out all sessions failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not sign out other sessions." });
   }
 };
 
@@ -213,16 +300,52 @@ const googleSignIn = async (req, res) => {
           message: "An account already uses this email. Sign in with that account; accounts are not merged automatically.",
         });
       }
+      const pendingEmail = await PendingRegistration.findOne({ email }).select("_id registrationType");
+      if (pendingEmail && pendingEmail.registrationType !== "google") {
+        return res.status(409).json({
+          success: false,
+          message: "A registration is already in progress for this email. Finish it or use the existing sign-in method.",
+        });
+      }
       const fullName = String(payload.name || "").trim().split(/\s+/);
-      user = new User({
-        firstName: String(payload.given_name || fullName[0] || "").trim(),
-        lastName: String(payload.family_name || fullName.slice(1).join(" ") || "").trim(),
-        email,
-        googleId: payload.sub,
-        authenticationProviders: ["google"],
-        isVerified: true,
+      const registrationChallengeToken = whatsappAuthService.createChallengeToken();
+      const now = new Date();
+      const pending = await PendingRegistration.findOneAndUpdate(
+        { email, registrationType: "google" },
+        {
+          $set: {
+            email,
+            registrationType: "google",
+            firstName: String(payload.given_name || fullName[0] || "").trim(),
+            lastName: String(payload.family_name || fullName.slice(1).join(" ") || "").trim(),
+            googleId: payload.sub,
+            profilePicture: String(payload.picture || ""),
+            challengeTokenHash: whatsappAuthService.hashToken(registrationChallengeToken),
+            expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
+          },
+          $unset: {
+            phone: "",
+            phoneVerifiedAt: "",
+            registrationTokenHash: "",
+            registrationTokenExpiresAt: "",
+            consumedAt: "",
+          },
+        },
+        { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      );
+      await WhatsAppOtpChallenge.deleteMany({ pendingRegistrationId: pending._id });
+      return res.json({
+        success: true,
+        registrationRequired: true,
+        registrationChallengeToken,
+        googleUser: {
+          firstName: pending.firstName || "",
+          lastName: pending.lastName || "",
+          email: pending.email,
+          profilePicture: pending.profilePicture || "",
+        },
+        message: "Add and verify a mobile number to finish creating your Google account.",
       });
-      await user.save();
     } else {
       if (!user.authenticationProviders?.includes("google")) {
         user.authenticationProviders = [...(user.authenticationProviders || []), "google"];
@@ -231,6 +354,10 @@ const googleSignIn = async (req, res) => {
       await user.save();
     }
 
+    if (requiresPhoneVerification(user)) {
+      clearAuthCookies(res);
+      return phoneVerificationResponse(user, res);
+    }
     const tokens = await issueSession(user, res);
     const { needsProfile, redirectTo } = redirectForUser(user);
     return res.json({
@@ -273,33 +400,71 @@ const switchAccount = async (req, res) => {
 };
 
 const refreshSession = async (req, res) => {
+  let refreshUser;
   try {
     if (!process.env.JWT_REFRESH_SECRET) {
       return res.status(503).json({ success: false, message: "Session refresh is not configured." });
     }
     const refreshToken = req.cookies?.letsrento_refresh;
     if (!refreshToken) return res.status(401).json({ success: false, message: "Refresh session is missing." });
+    if (!hasValidCsrfToken(req)) {
+      return res.status(403).json({ success: false, message: "The session refresh request could not be verified." });
+    }
     const payload = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
     if (payload.type !== "refresh") return res.status(401).json({ success: false, message: "Refresh session is invalid." });
     const user = await User.findById(payload.userId);
+    refreshUser = user;
     if (!user || Number(payload.sessionVersion || 0) !== Number(user.sessionVersion || 0)) {
       return res.status(401).json({ success: false, message: "This session was revoked. Please log in again." });
     }
+    if (requiresPhoneVerification(user)) {
+      return phoneVerificationResponse(user, res);
+    }
+    let expectedTokenHash;
     if (payload.jti) {
       const session = await RefreshSession.findOne({
         userId: user._id,
         sessionId: payload.jti,
         expiresAt: { $gt: new Date() },
       });
-      if (!session || !(await bcrypt.compare(refreshToken, session.tokenHash))) {
+      if (!session) {
         return res.status(401).json({ success: false, message: "Refresh session is invalid." });
       }
+      if (!(await bcrypt.compare(refreshToken, session.tokenHash))) {
+        user.sessionVersion = Number(user.sessionVersion || 0) + 1;
+        await user.save();
+        await RefreshSession.deleteMany({ userId: user._id });
+        clearAuthCookies(res);
+        return res.status(401).json({ success: false, message: "Refresh token reuse was detected. Please sign in again." });
+      }
+      expectedTokenHash = session.tokenHash;
     } else if (!user.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) {
       return res.status(401).json({ success: false, message: "Refresh session is invalid." });
     }
-    const tokens = await issueSession(user, res, payload.jti);
+    const tokens = await issueSession(
+      user,
+      res,
+      payload.jti,
+      expectedTokenHash,
+      payload.authTime || (payload.iat ? payload.iat * 1000 : undefined)
+    );
     return res.json({ success: true, token: tokens.accessToken, user: publicUser(user) });
   } catch (error) {
+    if (error?.name === "RefreshRotationError") {
+      if (refreshUser) {
+        try {
+          refreshUser.sessionVersion = Number(refreshUser.sessionVersion || 0) + 1;
+          await refreshUser.save();
+          await RefreshSession.deleteMany({ userId: refreshUser._id });
+        } catch (revokeError) {
+          console.error("Refresh token reuse revocation failed:", revokeError?.name || "Error");
+          clearAuthCookies(res);
+          return res.status(500).json({ success: false, message: "Could not revoke the refresh session." });
+        }
+      }
+      clearAuthCookies(res);
+      return res.status(401).json({ success: false, message: "Refresh token reuse was detected. Please sign in again." });
+    }
     if (["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(error.name)) {
       return res.status(401).json({ success: false, message: "Refresh session is invalid or expired." });
     }
@@ -322,27 +487,27 @@ const updateProfile = async (req, res) => {
       return res.status(400).json({ success: false, message: "Email changes require verification. Contact support to update your account email." });
     }
 
-    const contact = validateContact({
-      username: req.body.username ?? user.username,
-      phone: req.body.phone ?? user.phone ?? user.mobile,
-    });
-    if (contact.error) return res.status(400).json({ success: false, message: contact.error });
-    if (contact.username !== user.username || contact.phone !== user.phone) {
+    const username = String(req.body.username ?? user.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+      return res.status(400).json({ success: false, message: "Username must be 3–30 characters and use letters, numbers, dots, underscores, or hyphens." });
+    }
+    const currentPhone = normalizeIndianPhone(user.phone || user.mobile);
+    if (req.body.phone !== undefined && normalizeIndianPhone(req.body.phone) !== currentPhone) {
+      return res.status(400).json({ success: false, message: "Mobile number changes require verification in account security settings." });
+    }
+    if (username !== user.username) {
       const duplicate = await User.findOne({
         _id: { $ne: user._id },
-        $or: contactFilters(contact),
+        username,
       }).select("username");
       if (duplicate) {
-        const field = duplicate.username === contact.username ? "username" : "phone number";
-        return res.status(409).json({ success: false, message: `This ${field} is already registered.` });
+        return res.status(409).json({ success: false, message: "This username is already registered." });
       }
     }
 
     user.firstName = firstName;
     user.lastName = lastName;
-    user.username = contact.username;
-    user.phone = contact.phone;
-    user.mobile = contact.phone;
+    user.username = username;
     user.gender = ["Male", "Female", "Non-binary", "Prefer not to say"].includes(gender) ? gender : "";
     user.city = city;
     user.profileComplete = true;
@@ -350,7 +515,7 @@ const updateProfile = async (req, res) => {
     const account = publicUser(user);
     return res.json({
       success: true,
-      message: account.accountVerified ? "Your account is verified." : "Profile saved. Email confirmation is still required.",
+      message: account.accountVerified ? "Your profile and mobile number are verified." : "Profile saved. Verify your mobile number to secure your account.",
       user: account,
     });
   } catch (error) {
@@ -376,6 +541,60 @@ const updateProfilePicture = async (req, res) => {
   }
 };
 
+const changePassword = async (req, res) => {
+  const body = req.body || {};
+  const currentPassword = String(body.currentPassword || "");
+  const password = String(body.password || body.newPassword || "");
+  const confirmPassword = String(body.confirmPassword || body.confirmNewPassword || "");
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ success: false, message: "Password must be between 8 and 128 characters." });
+  }
+  if (password !== confirmPassword) return res.status(400).json({ success: false, message: "Passwords do not match." });
+
+  try {
+    const user = await User.findById(req.auth.userId);
+    if (!user) return res.status(404).json({ success: false, message: "User not found." });
+    if (user.password) {
+      if (!currentPassword || !(await bcrypt.compare(currentPassword, user.password))) {
+        return res.status(401).json({ success: false, message: "Current password is incorrect." });
+      }
+    } else if (user.googleId && user.authenticationProviders?.includes("google")) {
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      const credential = String(body.googleCredential || "");
+      if (!clientId || !credential) {
+        return res.status(401).json({ success: false, message: "Reauthenticate with Google before creating a password." });
+      }
+      try {
+        const ticket = await new OAuth2Client(clientId).verifyIdToken({ idToken: credential, audience: clientId });
+        if (ticket.getPayload()?.sub !== user.googleId) {
+          return res.status(401).json({ success: false, message: "Google reauthentication did not match this account." });
+        }
+      } catch {
+        return res.status(401).json({ success: false, message: "Google reauthentication failed." });
+      }
+    } else {
+      return res.status(403).json({ success: false, message: "This account cannot set a password." });
+    }
+
+    user.password = await bcrypt.hash(password, 12);
+    user.authenticationProviders = [...new Set([...(user.authenticationProviders || []), "password"])];
+    user.sessionVersion = Number(user.sessionVersion || 0) + 1;
+    user.refreshTokenHash = undefined;
+    await user.save();
+    await RefreshSession.deleteMany({ userId: user._id });
+    const tokens = await issueSession(user, res);
+    return res.json({
+      success: true,
+      message: "Password updated. Other sessions have been signed out.",
+      token: tokens.accessToken,
+      user: publicUser(user),
+    });
+  } catch (error) {
+    console.error("Password change failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not update your password." });
+  }
+};
+
 module.exports = {
   login,
   logout,
@@ -386,6 +605,8 @@ module.exports = {
   refreshSession,
   updateProfile,
   updateProfilePicture,
+  changePassword,
+  logoutAllSessions,
   publicUser,
   sessionCookieOptions,
   issueSession,

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { getProperty } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { SkeletonRows } from "../components/LoadingStates";
+import VerifiedBadge from "../components/VerifiedBadge";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
@@ -185,7 +186,7 @@ const PropertyDetails = () => {
                   <i className="bi bi-telephone-fill" /> Contact owner
                 </Link>
               ) : <p className="sold-message"><i className="bi bi-house-lock me-1" />{property.bookingStatus === "booked_offline" ? "This property was booked offline by the owner." : "Already booked by someone."}</p>}
-              {ownerName && <p className="property-owner-line"><i className="bi bi-person-circle" /> Listed by {ownerName}</p>}
+              {ownerName && <p className="property-owner-line"><i className="bi bi-person-circle" /> Listed by {ownerName} {property.owner?.isPhoneVerified && <VerifiedBadge />}</p>}
               <p className="property-brokerage-note"><i className="bi bi-shield-check" /> No brokerage on this listing.</p>
             </section>
             <p className="property-safety-note"><i className="bi bi-exclamation-shield" /> Never pay a token or advance before visiting the property in person.</p>

@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Message = require("../models/Message");
+const { getDatabaseConfig } = require("../config/database");
 const { encryptMessage, readMessageText, messageEncryptionConfigured } = require("../services/messageEncryption");
 
 async function encryptHistory(collection, apply = false) {
@@ -31,13 +32,14 @@ async function encryptHistory(collection, apply = false) {
 async function main() {
   require("dotenv").config({ path: `${__dirname}/../.env`, quiet: true });
   const apply = process.argv.includes("--apply");
-  const uri = process.env.MONGO_URI || process.env.MONGODB_URI;
-  if (!uri || !messageEncryptionConfigured()) {
+  if (!messageEncryptionConfigured()) {
     console.error("Set MONGO_URI and a valid MESSAGE_ENCRYPTION_KEY first.");
     process.exitCode = 1;
     return;
   }
-  await mongoose.connect(uri, { autoIndex: false, autoCreate: false });
+  const { uri, dbName } = getDatabaseConfig();
+  await mongoose.connect(uri, { dbName, autoIndex: false, autoCreate: false });
+  console.log(`Connected database: ${mongoose.connection.db.databaseName}`);
   const count = await encryptHistory(Message.collection, apply);
   console.log(apply ? `Encrypted ${count} messages.` : `Dry run found ${count} messages to encrypt. No changes made.`);
 }

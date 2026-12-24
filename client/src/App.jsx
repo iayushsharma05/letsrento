@@ -17,6 +17,7 @@ import Inbox from "./pages/Inbox";
 import PropertyDetails from "./pages/PropertyDetails";
 import NotFound from "./pages/NotFound";
 import CompleteProfile from "./pages/CompleteProfile";
+import VerifyPhone from "./auth/pages/VerifyPhone";
 import Notifications from "./pages/Notifications";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
@@ -44,11 +45,15 @@ const LegacyMessageRedirect = () => {
 };
 
 function AppRoutes() {
-  const { user } = useAuth();
+  const { user, phoneVerification, googleRegistration } = useAuth();
+  const location = useLocation();
   const role = user?.activeRole || user?.role;
   const home = !user?.firstName || !user?.lastName || !user?.city ? "/complete-profile"
     : role === "admin" ? "/profile" : !role ? "/choose-role"
       : ["owner", "seller"].includes(role) ? "/seller" : "/buyer";
+  if ((phoneVerification || googleRegistration) && location.pathname !== "/verify-mobile") {
+    return <Navigate to="/verify-mobile" replace />;
+  }
   return <>
     <RouteProgress />
     <Routes>
@@ -58,6 +63,7 @@ function AppRoutes() {
     <Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/choose-role" element={<ProtectedRoute><RoleSelection /></ProtectedRoute>} />
     <Route path="/complete-profile" element={<ProtectedRoute><CompleteProfile /></ProtectedRoute>} />
+    <Route path="/verify-mobile" element={<VerifyPhone />} />
     <Route path="/properties" element={<><MainLayout /><BrowseProperties /></>} />
     <Route path="/properties/:propertyId" element={<><MainLayout /><PropertyDetails /></>} />
     <Route element={<ProtectedRoute needsRole><MainLayout /></ProtectedRoute>}>

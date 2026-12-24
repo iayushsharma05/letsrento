@@ -5,6 +5,8 @@ import AccountStatus from "../components/AccountStatus";
 import { switchAccount, updateProfilePicture } from "../services/authApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel } from "../components/LoadingStates";
+import PhoneSecuritySettings from "../auth/components/PhoneSecuritySettings";
+import VerifiedBadge from "../components/VerifiedBadge";
 
 const Profile = () => {
   const { user, updateUser } = useAuth();
@@ -68,7 +70,7 @@ const Profile = () => {
               <input id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPicture} disabled={uploadingPicture} />
             </label>
             <div className="profile-identity-copy">
-              <h2>{user?.firstName} {user?.lastName}</h2>
+              <h2>{user?.firstName} {user?.lastName} {user?.isPhoneVerified && <VerifiedBadge />}</h2>
               <p><i className="bi bi-envelope" /> {user?.email || "No email added"}</p>
               <div className="profile-badges">
                 <AccountStatus user={user} />
@@ -84,15 +86,16 @@ const Profile = () => {
             <Link to="/complete-profile" state={{ fromProfile: true }} className="profile-complete-link">
               Complete profile <i className="bi bi-arrow-right" aria-hidden="true" />
             </Link>
-          ) : !user.accountVerified && <p className="small mt-3 mb-0">Your profile is complete. Contact support to confirm your email address.</p>}
+          ) : null}
 
           <div className="profile-info-grid" aria-label="Account details">
-            <div><span>Username</span><strong>{user?.username ? `@${user.username}` : "Not set"}</strong></div>
-            <div><span>Phone</span><strong>{user?.mobile || user?.phone || "Not set"}</strong></div>
+            <div><span>Username</span><strong>{user?.username ? `@${user.username}` : "Not set"} {user?.isPhoneVerified && <VerifiedBadge />}</strong></div>
             <div><span>City</span><strong>{user?.city || "Not set"}</strong></div>
             <div><span>Gender</span><strong>{user?.gender || "Not specified"}</strong></div>
             {user?.createdAt && <div><span>Member since</span><strong>{new Date(user.createdAt).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong></div>}
           </div>
+
+          {user?.role !== "admin" && <PhoneSecuritySettings />}
 
           <section className="profile-mode-section">
             <h3>Switch your mode</h3>

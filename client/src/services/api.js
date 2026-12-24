@@ -3,6 +3,9 @@ import axios from "axios";
 const TOKEN_KEY = "letsrento_token";
 const USER_KEY = "letsrento_user";
 const REFRESH_LOCK_NAME = "letsrento-session-refresh";
+const readCookie = (name) => document.cookie.split("; ")
+  .find((item) => item.startsWith(`${name}=`))
+  ?.slice(name.length + 1) || "";
 
 const configuredUrl = import.meta.env.VITE_API_URL || "/api";
 // Use the Vercel rewrite so browsers treat refresh cookies as first-party.
@@ -32,7 +35,19 @@ export const refreshSessionAcrossTabs = async (failedAccessToken) => {
     }
 
     const baseURL = api.defaults.baseURL.replace(/\/+$/, "");
-    const { data } = await axios.post(`${baseURL}/auth/refresh`, {}, { withCredentials: true });
+    const csrfToken = readCookie("letsrento_csrf");
+    const { data } = await axios.post(`${baseURL}/auth/refresh`, {}, {
+      withCredentials: true,
+      headers: csrfToken ? { "X-CSRF-Token": csrfToken } : {},
+    });
+    if (data.verificationRequired) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      window.dispatchEvent(new CustomEvent("letsrento:phone-verification-required", {
+        detail: { token: data.verificationToken, user: data.user },
+      }));
+      return { verificationRequired: true, token: null, user: data.user, verificationToken: data.verificationToken };
+    }
     if (!data.token) throw new Error("Session refresh did not return an access token.");
     if (localStorage.getItem(TOKEN_KEY) !== currentToken) {
       throw new Error("Session changed during refresh.");
@@ -51,15 +66,17 @@ export const refreshSessionAcrossTabs = async (failedAccessToken) => {
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);
-  config._sessionToken = token;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  config._sessionToken = config._authToken || token;
+  if (config._authToken || token) config.headers.Authorization = `Bearer ${config._authToken || token}`;
+  const csrfToken = readCookie("letsrento_csrf");
+  if (csrfToken) config.headers["X-CSRF-Token"] = csrfToken;
   return config;
 });
 
 api.interceptors.response.use((response) => response, async (error) => {
   const originalRequest = error.config;
   const requestUrl = originalRequest?.url || "";
-  const isAuthFlow = /\/auth\/(login|google|refresh|verification\/|otp\/)/.test(requestUrl);
+  const isAuthFlow = /\/auth\/(signup|complete-registration|login|google|refresh|forgot-password|verify-reset-otp|reset-password|verification\/|otp\/|send-whatsapp-otp|verify-whatsapp-otp|resend-whatsapp-otp|link-whatsapp|complete-whatsapp-registration)/.test(requestUrl);
   if (error.response?.status !== 401 || !originalRequest || originalRequest._retry || isAuthFlow) {
     return Promise.reject(error);
   }
@@ -68,7 +85,14 @@ api.interceptors.response.use((response) => response, async (error) => {
   try {
     if (!refreshRequest) {
       refreshRequest = refreshSessionAcrossTabs(originalRequest._sessionToken)
-        .then(({ token }) => token)
+        .then((result) => {
+          if (result.verificationRequired) {
+            const verificationError = new Error("Phone verification is required.");
+            verificationError.verificationRequired = true;
+            throw verificationError;
+          }
+          return result.token;
+        })
         .catch((refreshError) => {
           if ([401, 403].includes(refreshError.response?.status) &&
               localStorage.getItem(TOKEN_KEY) === originalRequest._sessionToken) {

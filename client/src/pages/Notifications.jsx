@@ -18,6 +18,7 @@ const iconByType = {
   property_booked: "bi-house-lock",
   property_relisted: "bi-house-add",
   donation_received: "bi-heart-fill",
+  account_security: "bi-shield-lock",
 };
 
 const Notifications = () => {
@@ -106,6 +107,8 @@ const Notifications = () => {
 
     if (notification.type === "donation_received") {
       toast.success(notification.text);
+    } else if (notification.type === "account_security") {
+      navigate("/profile");
     } else if (["property_booked", "property_relisted"].includes(notification.type) && notification.property?._id) {
       navigate(`/properties/${notification.property._id}`);
     } else if (notification.property?._id) {
@@ -154,7 +157,7 @@ const Notifications = () => {
           <div>
             <p className="eyebrow">Activity center</p>
             <h1 className="h3 fw-bold mb-0">Notifications</h1>
-            <p className="text-secondary mb-0 mt-1">Messages, booking, offer and donation updates. Enable push on each device to receive alerts when LetsRento is closed.</p>
+            <p className="text-secondary mb-0 mt-1">Messages, booking, account security and other updates. Enable push on each device to receive alerts when LetsRento is closed.</p>
           </div>
           <div className="d-flex flex-wrap gap-2">
             {isPushSupported() && (

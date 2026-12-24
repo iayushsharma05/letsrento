@@ -4,6 +4,7 @@ const multer = require("multer");
 const { v2: cloudinary } = require("cloudinary");
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
 const authenticate = require("../middleware/auth.middleware");
+const authenticatePhoneVerification = require("../middleware/phoneVerification.middleware");
 const {
   login,
   logout,
@@ -14,15 +15,28 @@ const {
   refreshSession,
   updateProfile,
   updateProfilePicture,
+  logoutAllSessions,
+  changePassword,
 } = require("../controllers/auth.controller");
 const {
-  sendEmailOtp,
-  verifyEmailOtp,
-  resendEmailOtp,
-  forgotPassword,
-  verifyResetOtp,
-  resetPassword,
-} = require("../controllers/emailAuth.controller");
+  startManualRegistration,
+  completeManualRegistration,
+  startPasswordReset,
+  verifyPasswordReset,
+  completePasswordReset,
+} = require("../controllers/whatsappAuth.controller");
+const {
+  sendWhatsAppOtp,
+  verifyWhatsAppOtp,
+  resendWhatsAppOtp,
+  startPhoneChange,
+} = require("../controllers/whatsappAuth.controller");
+
+const authenticatePhoneOtp = (req, res, next) => {
+  if (["account_verification", "google_phone_verification"].includes(req.body?.purpose)) return authenticatePhoneVerification(req, res, next);
+  if (req.body?.purpose === "phone_change") return authenticate(req, res, next);
+  return next();
+};
 
 const cloudinaryConfig = {
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_NAME,
@@ -64,17 +78,21 @@ router.get("/config", (_req, res) => {
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "" });
 });
 
-router.post("/signup", sendEmailOtp);
-router.post("/send-email-otp", sendEmailOtp);
-router.post("/verify-email-otp", verifyEmailOtp);
-router.post("/resend-email-otp", resendEmailOtp);
+router.post("/signup", startManualRegistration);
+router.post("/complete-registration", completeManualRegistration);
 router.post("/login", login);
 router.post("/logout", logout);
+router.post("/logout-all", authenticate, logoutAllSessions);
+router.post("/change-password", authenticate, changePassword);
 router.get("/me", authenticate, getCurrentUser);
 router.patch("/role", authenticate, selectRole);
-router.post("/forgot-password", forgotPassword);
-router.post("/verify-reset-otp", verifyResetOtp);
-router.post("/reset-password", resetPassword);
+router.post("/forgot-password", startPasswordReset);
+router.post("/verify-reset-otp", verifyPasswordReset);
+router.post("/reset-password", completePasswordReset);
+router.post("/send-whatsapp-otp", authenticatePhoneOtp, sendWhatsAppOtp);
+router.post("/verify-whatsapp-otp", authenticatePhoneOtp, verifyWhatsAppOtp);
+router.post("/resend-whatsapp-otp", authenticatePhoneOtp, resendWhatsAppOtp);
+router.post("/change-phone", authenticate, startPhoneChange);
 router.post("/google", googleSignIn);
 router.post("/switch-account", authenticate, switchAccount);
 router.post("/refresh", refreshSession);

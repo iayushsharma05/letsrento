@@ -30,7 +30,7 @@ app.use(
       if (!origin || allowed.includes(origin)) return callback(null, true);
       return callback(new Error("Origin is not allowed."));
     },
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
     credentials: true,
   })
 );

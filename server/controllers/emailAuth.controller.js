@@ -2,13 +2,14 @@ const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const validator = require("validator");
-const { validateContact, contactFilters } = require("../validations/profile");
+const { validateContact } = require("../validations/profile");
 const User = require("../models/User");
 const RefreshSession = require("../models/RefreshSession");
 const PendingRegistration = require("../models/PendingRegistration");
 const PasswordResetChallenge = require("../models/PasswordResetChallenge");
 const { issueSession, publicUser, sessionCookieOptions } = require("./auth.controller");
 const { EmailDeliveryError, sendOtpEmail } = require("../services/email.service");
+const { completePendingRegistration } = require("../services/pendingRegistration.service");
 const {
   createChallengeToken,
   createOtp,
@@ -88,8 +89,12 @@ const sendEmailOtp = async (req, res) => {
     if (registration.error) return res.status(400).json({ success: false, message: registration.error });
 
     const duplicate = await User.findOne({
-      $or: [{ email: registration.email }, ...contactFilters(registration)],
-    }).select("email username phone mobile");
+      $or: [
+        { email: registration.email },
+        { username: registration.username },
+        { phone: registration.phone, isPhoneVerified: true },
+      ],
+    }).select("email username phone");
     if (duplicate) {
       const field = duplicate.email === registration.email
         ? "email"
@@ -132,7 +137,10 @@ const sendEmailOtp = async (req, res) => {
     delete challengeData.confirmPassword;
     pending = await PendingRegistration.findOneAndUpdate(
       { email: registration.email },
-      { $set: challengeData },
+      {
+        $set: challengeData,
+        $unset: { emailVerifiedAt: "", phoneVerifiedAt: "", consumedAt: "" },
+      },
       { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true }
     );
 
@@ -320,9 +328,10 @@ const verifyEmailOtp = async (req, res) => {
 
     const session = await mongoose.startSession();
     let user;
+    let waitingForPhone = false;
     try {
       await session.withTransaction(async () => {
-        const consumed = await PendingRegistration.findOneAndUpdate(
+        const verified = await PendingRegistration.findOneAndUpdate(
           {
             _id: pending._id,
             challengeTokenHash: tokenHash,
@@ -331,34 +340,37 @@ const verifyEmailOtp = async (req, res) => {
             otpExpiresAt: { $gt: now },
             attempts: { $lt: 5 },
           },
-          { $unset: { otpDigest: "" } },
+          { $set: { emailVerifiedAt: now }, $unset: { otpDigest: "" } },
           { returnDocument: "after", session }
         );
-        if (!consumed) {
+        if (!verified) {
           const error = new Error("Verification challenge is no longer available.");
           error.name = "OtpChallengeUnavailable";
           throw error;
         }
-
-        user = new User({
-          firstName: consumed.firstName,
-          lastName: consumed.lastName,
-          username: consumed.username,
-          email: consumed.email,
-          phone: consumed.phone,
-          mobile: consumed.phone,
-          password: consumed.passwordHash,
-          authenticationProviders: ["password"],
-          isVerified: true,
-          role: null,
-        });
-        await user.save({ session });
-        await PendingRegistration.deleteOne({ _id: consumed._id }, { session });
+        if (verified.phoneVerifiedAt) {
+          user = await completePendingRegistration(verified._id, session);
+          if (!user) {
+            const error = new Error("Registration challenge is no longer available.");
+            error.name = "OtpChallengeUnavailable";
+            throw error;
+          }
+        } else {
+          waitingForPhone = true;
+        }
       });
     } finally {
       await session.endSession();
     }
 
+    if (waitingForPhone) {
+      return res.json({
+        success: true,
+        emailVerified: true,
+        requiresPhoneVerification: true,
+        message: "Email verified. Verify your mobile number to finish creating your account.",
+      });
+    }
     const tokens = await issueSession(user, res);
     const needsProfile = !user.firstName || !user.lastName || !user.city;
     return res.json({

@@ -1,15 +1,10 @@
 import api, { refreshSessionAcrossTabs } from "./api";
 
-export const signupUser = async (userData) => (await api.post("/auth/send-email-otp", userData)).data;
-export const sendEmailOtp = async (userData) => (await api.post("/auth/send-email-otp", userData)).data;
-export const verifyEmailOtp = async (challengeToken, otp) =>
-  (await api.post("/auth/verify-email-otp", { challengeToken, otp })).data;
-export const resendEmailOtp = async (challengeToken, purpose = "registration") =>
-  (await api.post("/auth/resend-email-otp", { challengeToken, purpose })).data;
-
+export const signupUser = async (userData) => (await api.post("/auth/signup", userData)).data;
+export const completeRegistration = async (data) => (await api.post("/auth/complete-registration", data)).data;
 export const loginUser = async (credentials) => (await api.post("/auth/login", credentials)).data;
 export const selectUserRole = async (role) => (await api.patch("/auth/role", { role })).data;
-export const requestPasswordOtp = async (email) => (await api.post("/auth/forgot-password", { email })).data;
+export const requestPasswordOtp = async (phone) => (await api.post("/auth/forgot-password", { phone })).data;
 export const verifyPasswordResetOtp = async (challengeToken, otp) =>
   (await api.post("/auth/verify-reset-otp", { challengeToken, otp })).data;
 export const resetPassword = async (data) => (await api.post("/auth/reset-password", data)).data;
@@ -24,3 +19,22 @@ export const updateProfilePicture = async (file) => {
   return (await api.put("/auth/profile/picture", formData, { headers: { "Content-Type": "multipart/form-data" } })).data;
 };
 export const googleSignIn = async (credential) => (await api.post("/auth/google", { credential })).data;
+export const sendPhoneOtp = async (phone, purpose, details = {}) => {
+  const { verificationToken, ...requestDetails } = details;
+  return (await api.post("/auth/send-whatsapp-otp", { phone, purpose, ...requestDetails }, {
+    ...(verificationToken ? { _authToken: verificationToken } : {}),
+  })).data;
+};
+export const sendWhatsAppOtp = sendPhoneOtp;
+export const verifyWhatsAppOtp = async (challengeToken, otp, purpose, verificationToken) =>
+  (await api.post("/auth/verify-whatsapp-otp", { challengeToken, otp, purpose }, {
+    ...(verificationToken ? { _authToken: verificationToken } : {}),
+  })).data;
+export const resendWhatsAppOtp = async (challengeToken, purpose, verificationToken) =>
+  (await api.post("/auth/resend-whatsapp-otp", { challengeToken, purpose }, {
+    ...(verificationToken ? { _authToken: verificationToken } : {}),
+  })).data;
+export const startPhoneChange = async (phone, credentials = {}) =>
+  (await api.post("/auth/change-phone", { phone, ...credentials })).data;
+export const logoutAllSessions = async () => (await api.post("/auth/logout-all")).data;
+export const changePassword = async (data) => (await api.post("/auth/change-password", data)).data;

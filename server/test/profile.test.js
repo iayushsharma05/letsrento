@@ -21,37 +21,34 @@ function profile(t, overrides = {}) {
   return { user, submit, save };
 }
 
-test("email confirmation alone does not verify a new account", async (t) => {
+test("profile completion alone does not replace mandatory phone verification", async (t) => {
   const { user, submit } = profile(t, {
-    username: "test.user", phone: "+919000000000", ...details, city: "",
+    username: "test.user", phone: "+919000000000", ...details, city: "", isPhoneVerified: false,
   });
   assert.equal(publicUser(user).accountVerified, false);
   const result = await submit(details);
   assert.equal(result.user.profileComplete, true);
-  assert.equal(result.user.accountVerified, true);
+  assert.equal(result.user.accountVerified, false);
   user.activeRole = "owner";
-  assert.equal(publicUser(user).accountVerified, true);
+  assert.equal(publicUser(user).accountVerified, false);
 });
 
-test("a previously saved profile with missing contact details can finish verification", async (t) => {
-  const { user, submit } = profile(t, { ...details, profileComplete: true });
+test("normal profile updates cannot add or replace the mobile number", async (t) => {
+  const { user, submit, save } = profile(t, { ...details, username: "test.user", profileComplete: true, isPhoneVerified: true });
   assert.equal(publicUser(user).profileComplete, false);
   assert.equal(publicUser(user).accountVerified, false);
-  t.mock.method(User, "findOne", () => ({ select: async () => null }));
-  const result = await submit({ ...details, ...contact });
-  assert.equal(result.user.username, "test.user");
-  assert.equal(result.user.phone, "+919000000000");
-  assert.equal(user.mobile, user.phone);
-  assert.equal(result.user.accountVerified, true);
+  assert.equal((await submit({ ...details, ...contact })).code, 400);
+  assert.equal(user.phone, undefined);
+  assert.equal(save.mock.callCount(), 0);
 });
 
 test("invalid or duplicate details cannot complete a profile", async (t) => {
-  const { submit, save } = profile(t);
-  assert.equal((await submit(details)).code, 400);
-  assert.equal((await submit({ ...details, ...contact, phone: "123" })).code, 400);
+  const { submit, save } = profile(t, { username: "test.user", phone: "+919000000000", isPhoneVerified: true });
+  assert.equal((await submit({ ...details, firstName: "" })).code, 400);
+  assert.equal((await submit({ ...details, username: "test.user", phone: "123" })).code, 400);
   assert.equal((await submit({ ...details, ...contact, username: "bad name" })).code, 400);
   t.mock.method(User, "findOne", () => ({ select: async () => ({ username: "another_user" }) }));
-  assert.equal((await submit({ ...details, ...contact })).code, 409);
+  assert.equal((await submit({ ...details, ...contact, username: "other.user" })).code, 409);
   assert.equal(save.mock.callCount(), 0);
 });
 

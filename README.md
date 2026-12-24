@@ -4,44 +4,59 @@ LetsRento is a React/Vite rental marketplace backed by an Express API and MongoD
 
 ## Run locally
 
-1. Copy `server/.env.example` to `server/.env` and configure MongoDB, JWT secrets, the [chat encryption key](#chat-encryption), and a verified Brevo sender. For donations, add your Cashfree sandbox App ID and Secret Key, keep `CASHFREE_ENV=sandbox`, and set `CLIENT_URL` to the frontend origin.
+1. Copy `server/.env.example` to `server/.env` and configure MongoDB, JWT secrets, the [chat encryption key](#chat-encryption), and OpenWA. The backend explicitly selects the `letsrento` database, regardless of the database path in `MONGO_URI`. For donations, add your Cashfree sandbox App ID and Secret Key, keep `CASHFREE_ENV=sandbox`, and set `CLIENT_URL` to the frontend origin.
 2. Copy `client/.env.example` to `client/.env.local`.
-3. Install dependencies and start the API and frontend in separate terminals:
+3. Install dependencies and start the API and frontend together:
 
    ```sh
    npm install --prefix server
    npm install --prefix client
-   npm start --prefix server
-   npm run dev --prefix client
+   npm install
+   npm run dev
    ```
 
-Never commit `.env` or `.env.local` files.
+The root `dev` script uses `concurrently` for the API and Vite app. Start the OpenWA-OTP gateway separately with `npm start --prefix OpenWA-OTP`; set `OPENWA_BASE_URL` to its backend URL, not the Vite URL. Never commit `.env` or `.env.local` files.
+
+During local development, the client sends `/api` requests through the Vite proxy to `http://localhost:5000` by default. Override this with `VITE_DEV_API_TARGET` only when the backend runs elsewhere.
 
 ## Email verification
 
-Manual registrations are created only after the user verifies a 6-digit code sent through the Brevo REST API. Codes expire in five minutes, can be resent after 60 seconds, and are limited to five attempts. Password reset uses a separate OTP flow. Existing accounts continue to use their existing password or Google login; profile phone numbers are not treated as verified.
+Manual signup collects personal details, verifies an Indian `+91` mobile number through WhatsApp, then asks the user to create a password. Email is used for account communication and password login; signup does not send an email OTP or mark the email as verified. Password reset also uses WhatsApp OTP.
+
+The login identifier automatically switches to WhatsApp OTP for valid Indian mobile numbers in `9876543210`, `919876543210`, or `+919876543210` format; otherwise it uses email/username and password. There is no separate WhatsApp sign-in button. Login OTP is sent only for accounts with a previously verified number. Existing Google accounts without a verified number must verify before accessing protected features; new Google accounts are created only after mobile verification. Accounts are never merged based only on email.
+
+Verified numbers can be replaced from **Profile → Account Security** after reauthentication and verification of the new number. The old number remains active until success, when other sessions are revoked and a security notification is created. Normal profile updates cannot change mobile numbers. Profile security also supports changing/creating a password and signing out all devices. Refresh sessions rotate and expire after an absolute 30 days; the API uses double-submit CSRF protection.
 
 The API routes are mounted under `/api/auth`:
 
-- `POST /api/auth/send-email-otp`
-- `POST /api/auth/verify-email-otp`
-- `POST /api/auth/resend-email-otp`
+- `POST /api/auth/signup` and `POST /api/auth/complete-registration`
+- `POST /api/auth/login` and `POST /api/auth/google`
 - `POST /api/auth/forgot-password`
 - `POST /api/auth/verify-reset-otp`
 - `POST /api/auth/reset-password`
+- `POST /api/auth/send-whatsapp-otp`
+- `POST /api/auth/verify-whatsapp-otp`
+- `POST /api/auth/resend-whatsapp-otp`
+- `POST /api/auth/change-phone` (authenticated and reauthenticated number replacement)
+- `POST /api/auth/change-password` (authenticated)
+- `POST /api/auth/logout-all` (revoke every refresh session)
 
-Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, and a strong random `OTP_HMAC_SECRET` on the backend. In Brevo, verify the sender address (and configure domain authentication where available). Do not expose these values to the frontend. The OTP challenge and password-reset flows use MongoDB transactions, so use a replica set such as MongoDB Atlas.
+Set `OPENWA_BASE_URL`, `OPENWA_APP_SLUG`, and `OPENWA_API_KEY` on the backend only. Configure the OpenWA app for six-digit codes and a 300-second expiry. LetsRento enforces five incorrect attempts, a 60-second resend cooldown, and separate IP/phone rate limits. WhatsApp authentication requires the existing `OTP_HMAC_SECRET`. Keep provider credentials out of frontend variables and logs.
+
+At startup, the API removes legacy phone indexes and creates a unique partial index for verified numbers. It does not migrate or mark any existing phone numbers as verified; profile-only numbers remain unverified.
+
+The URI in `server/.env.example` is pathless; database selection is centralized in `server/config/database.js`. Production and development always select `letsrento`; tests select `letsrento_test` (optionally using `MONGO_TEST_URI` for a separate test server). `MONGO_URI` is preferred, while `MONGODB_URI` is supported as a legacy fallback; if both differ, startup fails. Startup logs show the selected database and User model database without logging credentials. This changes routing only: it does not copy or delete records in `test` or `letsrento`. Brevo settings are not required for signup or password recovery; retain them only for other features that use email.
 
 ## Deploy
 
 The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `https://letsrento-backend.onrender.com/api/*` and routes other paths to the Vite SPA, including direct page loads.
 
-1. Import the repository root in Vercel; its configuration defines install, build, output, and rewrites. Set `VITE_GOOGLE_CLIENT_ID` if Google login is enabled.
-2. Deploy the backend to Render using `render.yaml`. Set `MONGO_URI`, `MESSAGE_ENCRYPTION_KEY`, distinct long random `JWT_SECRET` and `JWT_REFRESH_SECRET` values, `GOOGLE_CLIENT_ID`, the four Brevo values above, and the existing Cloudinary, VAPID, and Cashfree settings as needed.
+1. Import the repository root in Vercel; its configuration defines install, build, output, and rewrites. Set `VITE_GOOGLE_CLIENT_ID` if Google login is enabled. Never add OpenWA credentials to frontend variables.
+2. Deploy the backend to Render using `render.yaml`. Set `MONGO_URI`, `MESSAGE_ENCRYPTION_KEY`, distinct long random `JWT_SECRET` and `JWT_REFRESH_SECRET` values, `GOOGLE_CLIENT_ID`, `OTP_HMAC_SECRET`, the three OpenWA values, and the existing Cloudinary, VAPID, and Cashfree settings as needed. `MONGO_URI` may contain any database path; the backend selects `letsrento` explicitly. `OPENWA_BASE_URL` must be the reachable HTTPS URL of the hosted gateway, not `localhost`.
 3. Set `CLIENT_URL` to the exact comma-separated frontend origins, including `https://letsrento.vercel.app` and `http://localhost:5173` for local development.
 4. For donations, use Cashfree sandbox credentials and set `CASHFREE_ENV=sandbox`. Set `DONATION_RETURN_ORIGIN=https://letsrento.vercel.app` on the backend, including when testing on a phone. Use the public HTTPS frontend connected to the same backend as checkout. If unset, the first eligible HTTPS origin in `CLIENT_URL` is used. Restart the backend after changing environment variables.
 5. Configure the Google OAuth client with the frontend origins and verify MongoDB network access from Render.
-6. After deployment, check `https://letsrento-backend.onrender.com/api/health`.
+6. After deployment, check `https://letsrento-backend.onrender.com/api/health` and the Render startup logs for `Connected database: letsrento` and `User model database: letsrento`. The URI is a Render secret and cannot be verified from this repository; confirm these logs before relying on production data.
 
 ## Chat encryption
 
@@ -77,9 +92,10 @@ Run the offline tests from the repository root with `node --test server/test/*.t
 
 ## Production checks
 
-- Test a new manual signup with a real authorized Brevo email, then test invalid/expired codes, resend cooldown, duplicate registration, and password reset.
-- Test existing password and Google sign-in, tenant/owner role selection, logout, and refresh after login.
+- Test a new manual signup with the WhatsApp gateway, including incorrect/expired codes, cooldowns, duplicate details, and replay. Automated tests mock OTP delivery.
+- Test mobile login with verified, unverified, and unknown numbers; Google/password verification gates; phone replacement; duplicate numbers; gateway downtime; logout-all; CSRF rejection; and 30-day absolute refresh expiry using test accounts.
+- Test existing password and Google sign-in, Tenant/Owner role selection, refresh rotation/reuse, and profile changes.
 - Verify provider quota/errors are reported as failures, not successful signup.
 - Test property image uploads, messaging, deals, payments, and notifications with separate accounts.
 
-Do not use production OTP bypasses or claim email delivery was tested without sending a real authorized message.
+Do not use production OTP bypasses or claim provider delivery was tested without sending a real authorized message.

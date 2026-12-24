@@ -89,7 +89,7 @@ const CompleteProfile = () => {
     <BrandLogo className="brand-centered" />
     <AccountStatus user={user} />
     <h1>Complete your profile</h1>
-    <p>Confirm your contact details and city. Your exact location stays private.</p>
+    <p>Confirm your profile and city. Manage mobile-number changes in account security settings.</p>
     <form className="signup-form" onSubmit={submit}>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="firstName">First name</label><input id="firstName" name="firstName" className="form-control auth-input" value={form.firstName} onChange={change} required /></div>
@@ -98,7 +98,7 @@ const CompleteProfile = () => {
       <div className="form-field"><label className="auth-label" htmlFor="email">Email address</label><input id="email" name="email" type="email" className="form-control auth-input" value={form.email} readOnly /></div>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" minLength={3} maxLength={30} className="form-control auth-input" value={form.username} onChange={change} required /></div>
-        <div className="form-field"><label className="auth-label" htmlFor="phone">Phone number</label><input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="Indian mobile number" className="form-control auth-input" value={form.phone} onChange={change} required /></div>
+        <div className="form-field"><label className="auth-label" htmlFor="phone">Verified mobile number</label><input id="phone" name="phone" type="tel" autoComplete="tel" className="form-control auth-input" value={form.phone} readOnly required /></div>
       </div>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="gender">Gender (optional)</label><select id="gender" name="gender" className="form-select auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option></select></div>

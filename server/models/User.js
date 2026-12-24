@@ -30,17 +30,18 @@ const userSchema = new mongoose.Schema(
 
     phone: {
       type: String,
-      unique: true,
-      sparse: true,
       trim: true,
     },
 
     mobile: {
       type: String,
-      unique: true,
-      sparse: true,
       trim: true,
     },
+    isPhoneVerified: { type: Boolean, default: false },
+    phoneVerifiedAt: { type: Date, default: null },
+    legacyProfilePhone: { type: String, trim: true, select: false },
+    whatsappPhone: { type: String, trim: true },
+    whatsappPhoneVerifiedAt: { type: Date, default: null },
     googleId: { type: String, unique: true, sparse: true, trim: true },
     authenticationProviders: [{ type: String }],
     gender: { type: String, enum: ["Male","Female","Non-binary","Prefer not to say",""], default: "" },
@@ -80,6 +81,15 @@ const userSchema = new mongoose.Schema(
   {
     timestamps: true,
     autoIndex: false,
+  }
+);
+
+userSchema.index(
+  { phone: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isPhoneVerified: true },
+    name: "verified_phone_unique",
   }
 );
 

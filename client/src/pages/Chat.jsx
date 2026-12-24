@@ -7,6 +7,7 @@ import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 import { useLiveRefresh } from "../services/live";
 import { Avatar, MessageReceipt, nameOf, rent, chatPath, moveDate } from "./Threads";
 import { useSeenMessages } from "./useSeenMessages";
+import VerifiedBadge from "../components/VerifiedBadge";
 
 function Chat() {
   const { state } = useLocation();
@@ -315,7 +316,7 @@ function Conversation({ user, propertyId, participant }) {
         <Link className="lr-round" to="/messages" aria-label="Back to messages"><i className="bi bi-arrow-left" /></Link>
         <Avatar person={person} />
         <div className="lr-copy">
-          <h1>{person ? nameOf(person) : isOwner ? "Tenant conversation" : "Property owner"}</h1>
+          <h1>{person ? nameOf(person) : isOwner ? "Tenant conversation" : "Property owner"} {person?.isPhoneVerified && <VerifiedBadge />}</h1>
           <span>{data.property.title}</span>
         </div>
         {isOwner && conversations.length > 1 &&

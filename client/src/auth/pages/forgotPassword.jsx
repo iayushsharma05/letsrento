@@ -1,207 +1,161 @@
 import BrandLogo from "../../components/BrandLogo";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   requestPasswordOtp,
-  resendEmailOtp,
+  resendWhatsAppOtp,
   resetPassword,
   verifyPasswordResetOtp,
 } from "../../services/authApi";
 import { BusyLabel } from "../../components/LoadingStates";
+import OtpCodeEntry from "../components/OtpCodeEntry";
+import PasswordFields from "../components/PasswordFields";
 import "../auth.css";
 
 const ForgotPassword = () => {
-  const [stage, setStage] = useState("email");
-  const [email, setEmail] = useState("");
+  const [stage, setStage] = useState("phone");
+  const [phone, setPhone] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
   const [resetToken, setResetToken] = useState("");
-  const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [secondsRemaining, setSecondsRemaining] = useState(60);
-  const [loadingAction, setLoadingAction] = useState("");
-  const loading = Boolean(loadingAction);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const navigate = useNavigate();
-
-  useEffect(() => {
-    if (stage !== "otp" || secondsRemaining <= 0) return undefined;
-    const timer = window.setInterval(() => {
-      setSecondsRemaining((seconds) => Math.max(0, seconds - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [stage, secondsRemaining]);
 
   const requestCode = async (event) => {
     event.preventDefault();
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      setError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
     try {
-      setLoadingAction("request");
-      const result = await requestPasswordOtp(email);
+      setLoading(true);
+      setError("");
+      const result = await requestPasswordOtp(`+91${phone}`);
       setChallengeToken(result.challengeToken);
       setStage("otp");
-      setSecondsRemaining(result.resendAfterSeconds || 60);
       toast.success(result.message);
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Unable to request a password reset code.");
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Unable to request a password reset code.");
     } finally {
-      setLoadingAction("");
+      setLoading(false);
     }
   };
 
   const resendCode = async () => {
     try {
-      setLoadingAction("resend");
-      const result = await resendEmailOtp(challengeToken, "password_reset");
-      setOtp("");
-      setSecondsRemaining(result.resendAfterSeconds || 60);
-      toast.success(result.message);
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Unable to resend the code.");
-    } finally {
-      setLoadingAction("");
+      setError("");
+      await resendWhatsAppOtp(challengeToken, "forgot_password");
+      return true;
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Unable to resend the WhatsApp code.");
+      return false;
     }
   };
 
-  const verifyCode = async (event) => {
-    event.preventDefault();
+  const verifyCode = async (otp) => {
     try {
-      setLoadingAction("verify");
+      setLoading(true);
+      setError("");
       const result = await verifyPasswordResetOtp(challengeToken, otp);
       setResetToken(result.resetToken);
       setStage("password");
       toast.success(result.message);
-    } catch (error) {
-      toast.error(error.response?.data?.message || "That code is invalid or has expired.");
+    } catch (verifyError) {
+      setError(verifyError.response?.data?.message || "That code is invalid or has expired.");
     } finally {
-      setLoadingAction("");
+      setLoading(false);
     }
   };
 
   const updatePassword = async (event) => {
     event.preventDefault();
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
     try {
-      setLoadingAction("reset");
+      setLoading(true);
+      setError("");
       const result = await resetPassword({ resetToken, password, confirmPassword });
       localStorage.removeItem("letsrento_token");
       localStorage.removeItem("letsrento_user");
       window.dispatchEvent(new Event("letsrento:session-expired"));
       toast.success(result.message);
       navigate("/login", { replace: true });
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Unable to reset your password.");
+    } catch (resetError) {
+      setError(resetError.response?.data?.message || "Unable to reset your password.");
     } finally {
-      setLoadingAction("");
+      setLoading(false);
     }
   };
 
-  const changeEmail = () => {
+  const changeNumber = () => {
     setChallengeToken("");
-    setOtp("");
-    setStage("email");
+    setResetToken("");
+    setError("");
+    setStage("phone");
   };
 
   return (
     <main className="auth-page">
-      <section className="login-card">
+      <section className="login-card" aria-labelledby="reset-heading">
         <Link className="auth-brand" to="/"><BrandLogo /></Link>
         <div className="login-heading">
           <p className="eyebrow">Account recovery</p>
-          <h1>{stage === "password" ? "Set a new password" : stage === "otp" ? "Verify your email" : "Forgot your password?"}</h1>
-          <p>
-            {stage === "email"
-              ? "If an account exists for the email, we will send a six-digit code."
-              : `Enter the code sent to ${email}.`}
-          </p>
+          <h1 id="reset-heading">{stage === "password" ? "Set a new password" : stage === "otp" ? "Verify your mobile" : "Forgot your password?"}</h1>
+          <p>{stage === "phone"
+            ? "Enter the verified mobile number linked to your account."
+            : stage === "otp"
+              ? `Enter the WhatsApp code sent to +91 ******${phone.slice(-4)}.`
+              : "Your number is verified. Choose a new password."}</p>
         </div>
 
-        {stage === "email" && (
-          <form className="signup-form" onSubmit={requestCode}>
-            <div className="form-field">
-              <label className="auth-label" htmlFor="resetEmail">Email address</label>
-              <div className="input-with-icon">
-                <i className="bi bi-envelope" aria-hidden="true" />
-                <input
-                  id="resetEmail"
-                  className="form-control auth-input"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                />
-              </div>
-            </div>
-            <button className="signup-btn" disabled={loading}>
-              <BusyLabel busy={loadingAction === "request"} label="Sending code…">Send verification code</BusyLabel>
-            </button>
-          </form>
-        )}
-
-        {stage === "otp" && (
-          <form className="signup-form" onSubmit={verifyCode}>
-            <div className="form-field">
-              <label className="auth-label" htmlFor="resetOtp">Six-digit verification code</label>
+        {stage === "phone" && <form className="signup-form" onSubmit={requestCode}>
+          <div className="form-field">
+            <label className="auth-label" htmlFor="resetPhone">Registered mobile number</label>
+            <div className="auth-phone-field">
+              <span>+91</span>
               <input
-                id="resetOtp"
-                className="form-control auth-input otp-input"
-                required
+                id="resetPhone"
+                type="tel"
                 inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                pattern="[0-9]{6}"
-                value={otp}
-                onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="000000"
+                autoComplete="tel-national"
+                maxLength={10}
+                required
+                value={phone}
+                onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                placeholder="10-digit mobile number"
               />
             </div>
-            <button className="signup-btn" disabled={loading || otp.length !== 6}>
-              <BusyLabel busy={loadingAction === "verify"} label="Verifying code…">Verify code</BusyLabel>
-            </button>
-            {secondsRemaining > 0
-              ? <p className="email-otp-resend">Resend code in <strong>00:{String(secondsRemaining).padStart(2, "0")}</strong></p>
-              : <button type="button" className="auth-link-button" onClick={resendCode} disabled={loading}><BusyLabel busy={loadingAction === "resend"} label="Resending…">Resend code</BusyLabel></button>}
-            <button type="button" className="auth-link-button" onClick={changeEmail} disabled={loading}>Change email address</button>
-          </form>
-        )}
+          </div>
+          {error && <p className="whatsapp-auth-error" role="alert">{error}</p>}
+          <button className="signup-btn" disabled={loading}>
+            <BusyLabel busy={loading} label="Sending WhatsApp code…">Send WhatsApp code</BusyLabel>
+          </button>
+        </form>}
 
-        {stage === "password" && (
-          <form className="signup-form" onSubmit={updatePassword}>
-            <div className="form-field">
-              <label className="auth-label" htmlFor="newPassword">New password</label>
-              <input
-                id="newPassword"
-                className="form-control auth-input"
-                required
-                minLength={8}
-                maxLength={128}
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="At least 8 characters"
-              />
-            </div>
-            <div className="form-field">
-              <label className="auth-label" htmlFor="confirmNewPassword">Confirm new password</label>
-              <input
-                id="confirmNewPassword"
-                className="form-control auth-input"
-                required
-                minLength={8}
-                maxLength={128}
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                placeholder="Re-enter your new password"
-              />
-            </div>
-            <button className="signup-btn" disabled={loading}>
-              <BusyLabel busy={loadingAction === "reset"} label="Updating password…">Update password</BusyLabel>
-            </button>
-          </form>
-        )}
+        {stage === "otp" && <>
+          <OtpCodeEntry purpose="forgot_password" challengeToken={challengeToken} loading={loading} errorMessage={error} onVerify={verifyCode} onResend={resendCode} />
+          <button type="button" className="whatsapp-auth-change mt-3" onClick={changeNumber} disabled={loading}>Change mobile number</button>
+        </>}
+
+        {stage === "password" && <form className="signup-form" onSubmit={updatePassword}>
+          <PasswordFields
+            password={password}
+            confirmPassword={confirmPassword}
+            setPassword={setPassword}
+            setConfirmPassword={setConfirmPassword}
+            passwordLabel="New password"
+            confirmLabel="Confirm new password"
+          />
+          {error && <p className="whatsapp-auth-error" role="alert">{error}</p>}
+          <button className="signup-btn" disabled={loading || password.length < 8 || password !== confirmPassword}>
+            <BusyLabel busy={loading} label="Updating password…">Reset password</BusyLabel>
+          </button>
+        </form>}
         <p className="login-prompt"><Link to="/login">Back to login</Link></p>
       </section>
     </main>

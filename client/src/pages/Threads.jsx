@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import VerifiedBadge from "../components/VerifiedBadge";
 
 export const nameOf = (person) => [person?.firstName, person?.lastName].filter(Boolean).join(" ") || "LetsRento member";
 export const rent = (value) => "₹" + Number(value).toLocaleString("en-IN");
@@ -38,7 +39,7 @@ export function ThreadRow({ item }) {
   return <Link className={"lr-row thread-row" + (item.unread ? " has-unread" : "")} to={chatPath(item.propertyId, item.participant._id)}>
     <Avatar person={item.participant} />
     <span className="lr-copy">
-      <strong>{nameOf(item.participant)}</strong>
+      <strong>{nameOf(item.participant)} {item.participant.isPhoneVerified && <VerifiedBadge />}</strong>
       <span className="thread-property"><i className="bi bi-house-door" /> {item.propertyTitle}</span>
       <span>{item.sentByMe && <MessageReceipt message={item} />}{item.lastMessage}</span>
     </span>
@@ -57,7 +58,7 @@ export function DealRow({ order }) {
     {order.image ? <img className="deal-cover" src={order.image} alt="" /> : <span className="deal-cover"><i className="bi bi-houses" /></span>}
     <span className="lr-copy">
       <strong>{order.propertyTitle}</strong>
-      <span>{nameOf(order.participant)} · {rent(order.offerAmount)}/mo</span>
+      <span>{nameOf(order.participant)} {order.participant?.isPhoneVerified && <VerifiedBadge />} · {rent(order.offerAmount)}/mo</span>
       {order.moveInDate && <span>Move-in · {moveDate(order.moveInDate)}</span>}
     </span>
     <span className={"lr-tag " + order.status}>{status}</span>

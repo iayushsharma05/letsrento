@@ -9,6 +9,8 @@ const USER_KEY = "letsrento_user";
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
+  const [phoneVerification, setPhoneVerification] = useState(null);
+  const [googleRegistration, setGoogleRegistration] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -17,12 +19,26 @@ export const AuthProvider = ({ children }) => {
       if (active && event.detail?.user) setUser(event.detail.user);
     };
     const handleSessionExpired = () => {
-      if (active) setUser(null);
+      if (active) {
+        setUser(null);
+        setPhoneVerification(null);
+        setGoogleRegistration(null);
+      }
+    };
+    const handlePhoneVerificationRequired = (event) => {
+      if (!active || !event.detail?.token) return;
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(USER_KEY);
+      setUser(null);
+      setPhoneVerification({ token: event.detail.token, user: event.detail.user || null });
+      setGoogleRegistration(null);
     };
     const handleStorage = (event) => {
       if (!active) return;
       if (event.key === SESSION_KEY && event.newValue === null) {
         setUser(null);
+        setPhoneVerification(null);
+        setGoogleRegistration(null);
       } else if (event.key === USER_KEY) {
         if (!event.newValue) {
           setUser(null);
@@ -37,6 +53,7 @@ export const AuthProvider = ({ children }) => {
     };
     window.addEventListener("letsrento:session-refreshed", handleSessionRefreshed);
     window.addEventListener("letsrento:session-expired", handleSessionExpired);
+    window.addEventListener("letsrento:phone-verification-required", handlePhoneVerificationRequired);
     window.addEventListener("storage", handleStorage);
 
     const restoreSession = async () => {
@@ -48,26 +65,39 @@ export const AuthProvider = ({ children }) => {
           setUser(account);
           localStorage.setItem(USER_KEY, JSON.stringify(account));
         } else {
-          const { user: account, token: refreshedToken } = await refreshSession();
+          const session = await refreshSession();
           if (!active) return;
-          localStorage.setItem(SESSION_KEY, refreshedToken);
-          localStorage.setItem(USER_KEY, JSON.stringify(account));
-          setUser(account);
+          if (session.verificationRequired) {
+            setPhoneVerification({ token: session.verificationToken, user: session.user });
+            return;
+          }
+          localStorage.setItem(SESSION_KEY, session.token);
+          localStorage.setItem(USER_KEY, JSON.stringify(session.user));
+          setUser(session.user);
         }
       } catch (error) {
         if (!active) return;
+        if (error.response?.data?.verificationRequired && error.response.data.verificationToken) {
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(USER_KEY);
+          setUser(null);
+          setPhoneVerification({
+            token: error.response.data.verificationToken,
+            user: error.response.data.user || null,
+          });
+          return;
+        }
         if ([401, 403].includes(error.response?.status) &&
             localStorage.getItem(SESSION_KEY) === token) {
           localStorage.removeItem(SESSION_KEY);
           localStorage.removeItem(USER_KEY);
           setUser(null);
+          setPhoneVerification(null);
+          setGoogleRegistration(null);
         } else {
-          try {
-            const cachedUser = JSON.parse(localStorage.getItem(USER_KEY) || "null");
-            if (cachedUser) setUser(cachedUser);
-          } catch {
-            localStorage.removeItem(USER_KEY);
-          }
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(USER_KEY);
+          setUser(null);
         }
       } finally {
         if (active) setIsLoading(false);
@@ -78,6 +108,7 @@ export const AuthProvider = ({ children }) => {
       active = false;
       window.removeEventListener("letsrento:session-refreshed", handleSessionRefreshed);
       window.removeEventListener("letsrento:session-expired", handleSessionExpired);
+      window.removeEventListener("letsrento:phone-verification-required", handlePhoneVerificationRequired);
       window.removeEventListener("storage", handleStorage);
     };
   }, []);
@@ -86,6 +117,22 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem(SESSION_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(account));
     setUser(account);
+    setPhoneVerification(null);
+    setGoogleRegistration(null);
+  }, []);
+  const beginPhoneVerification = useCallback((token, account) => {
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(USER_KEY);
+    setUser(null);
+    setPhoneVerification(token ? { token, user: account || null } : null);
+    setGoogleRegistration(null);
+  }, []);
+  const beginGoogleRegistration = useCallback((token, account) => {
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(USER_KEY);
+    setUser(null);
+    setPhoneVerification(null);
+    setGoogleRegistration(token ? { token, user: account || null } : null);
   }, []);
   const updateUser = useCallback((account) => { localStorage.setItem(USER_KEY, JSON.stringify(account)); setUser(account); }, []);
   const signOut = useCallback(async () => {
@@ -94,8 +141,12 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(USER_KEY);
     setUser(null);
+    setPhoneVerification(null);
+    setGoogleRegistration(null);
   }, [user?.id]);
-  const value = useMemo(() => ({ user, isLoading, signIn, updateUser, signOut }), [user, isLoading, signIn, updateUser, signOut]);
+  const value = useMemo(() => ({
+    user, phoneVerification, googleRegistration, isLoading, signIn, beginPhoneVerification, beginGoogleRegistration, updateUser, signOut,
+  }), [user, phoneVerification, googleRegistration, isLoading, signIn, beginPhoneVerification, beginGoogleRegistration, updateUser, signOut]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 export const useAuth = () => useContext(AuthContext);
