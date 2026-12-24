@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { BusyLabel } from "../components/LoadingStates";
 import PhoneSecuritySettings from "../auth/components/PhoneSecuritySettings";
 import VerifiedBadge from "../components/VerifiedBadge";
+import ProfilePhotoPreview from "../components/ProfilePhotoPreview";
 
 const Profile = () => {
   const { user, updateUser } = useAuth();
@@ -62,13 +63,15 @@ const Profile = () => {
         <h1>Profile</h1>
         <section className="profile-card profile-card-expanded">
           <header className="profile-identity">
-            <label className="profile-avatar-upload" htmlFor="profile-picture">
+            <div className="profile-avatar-upload">
               {user?.profilePicture
-                ? <img src={user.profilePicture} alt={`${user.firstName}'s profile`} />
+                ? <ProfilePhotoPreview className="profile-avatar-photo" src={user.profilePicture} alt={`${user.firstName}'s`} />
                 : initials ? <span>{initials}</span> : <img src="/icon-192.png?v=3" alt="LetsRento" />}
-              <i className={`bi ${uploadingPicture ? "bi-hourglass-split" : "bi-camera-fill"}`} aria-hidden="true" />
+              <label htmlFor="profile-picture" aria-label="Change profile picture">
+                <i className={`bi ${uploadingPicture ? "bi-hourglass-split" : "bi-camera-fill"}`} aria-hidden="true" />
+              </label>
               <input id="profile-picture" type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadPicture} disabled={uploadingPicture} />
-            </label>
+            </div>
             <div className="profile-identity-copy">
               <h2>{user?.firstName} {user?.lastName} {user?.isPhoneVerified && <VerifiedBadge />}</h2>
               <p><i className="bi bi-envelope" /> {user?.email || "No email added"}</p>

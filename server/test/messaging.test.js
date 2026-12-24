@@ -69,6 +69,34 @@ test("tenant detail links hide owned properties and allow other owners' properti
   assert.equal(visible.body.property.pinCode, undefined);
 });
 
+test("public property detail includes the owner's profile photo", async (t) => {
+  const owner = {
+    _id: other,
+    firstName: "Owner",
+    profilePicture: "https://images.example/owner.png",
+    isPhoneVerified: true,
+  };
+  const property = {
+    _id: home,
+    owner,
+    toObject: () => ({ owner, title: "Rental home" }),
+  };
+  const populate = t.mock.method(Property, "findById", () => ({
+    populate(field, selection) {
+      assert.equal(field, "owner");
+      assert.match(selection, /profilePicture/);
+      return Promise.resolve(property);
+    },
+  }));
+  t.mock.method(Property, "updateOne", async () => ({}));
+  const res = response();
+
+  await getProperty(request(), res);
+
+  assert.equal(populate.mock.callCount(), 1);
+  assert.equal(res.body.property.owner.profilePicture, owner.profilePicture);
+});
+
 test("dashboard filters offers and confirmed deals by current role", async (t) => {
   const req = request();
   req.query.view = "dashboard";

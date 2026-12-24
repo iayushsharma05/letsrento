@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import VerifiedBadge from "../components/VerifiedBadge";
+import ProfilePhotoPreview from "../components/ProfilePhotoPreview";
 
 export const nameOf = (person) => [person?.firstName, person?.lastName].filter(Boolean).join(" ") || "LetsRento member";
 export const rent = (value) => "₹" + Number(value).toLocaleString("en-IN");
@@ -17,7 +18,7 @@ export const timeLabel = (value) => {
 export function Avatar({ person }) {
   const name = nameOf(person);
   return person?.profilePicture
-    ? <img className="lr-avatar" alt="" src={person.profilePicture} />
+    ? <ProfilePhotoPreview className="lr-avatar" alt={`${name}'s`} src={person.profilePicture} />
     : <span aria-hidden="true" className={"lr-avatar tone-" + (name.charCodeAt(0) % 4)}>{name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</span>;
 }
 
@@ -36,18 +37,20 @@ export function MessageReceipt({ message }) {
 }
 
 export function ThreadRow({ item }) {
-  return <Link className={"lr-row thread-row" + (item.unread ? " has-unread" : "")} to={chatPath(item.propertyId, item.participant._id)}>
+  return <div className={"lr-row thread-row" + (item.unread ? " has-unread" : "")}>
     <Avatar person={item.participant} />
-    <span className="lr-copy">
+    <Link className="lr-copy" to={chatPath(item.propertyId, item.participant._id)}>
       <strong>{nameOf(item.participant)} {item.participant.isPhoneVerified && <VerifiedBadge />}</strong>
       <span className="thread-property"><i className="bi bi-house-door" /> {item.propertyTitle}</span>
       <span>{item.sentByMe && <MessageReceipt message={item} />}{item.lastMessage}</span>
-    </span>
+    </Link>
     <span className="thread-tail">
-      <time dateTime={item.updatedAt}>{timeLabel(item.updatedAt)}</time>
+      <Link to={chatPath(item.propertyId, item.participant._id)} aria-label={`Open conversation with ${nameOf(item.participant)}`}>
+        <time dateTime={item.updatedAt}>{timeLabel(item.updatedAt)}</time>
+      </Link>
       {item.unread > 0 && <span className="lr-unread" aria-label={item.unread + " unread"}>{item.unread}</span>}
     </span>
-  </Link>;
+  </div>;
 }
 
 export function DealRow({ order }) {
