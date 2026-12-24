@@ -289,6 +289,29 @@ test("OpenWA downtime is reported as a failure and challenge data is removed", a
   assert.doesNotMatch(JSON.stringify(response.body), /OPENWA_API_KEY|wa_live_/);
 });
 
+test("signup delivery reports when the destination is not on WhatsApp", async (t) => {
+  allowRateLimits(t);
+  t.mock.method(User, "findOne", async () => makeVerifiedUser());
+  t.mock.method(WhatsAppOtpChallenge, "findOneAndUpdate", async () => ({ _id: "challenge-id" }));
+  const cleanup = t.mock.method(WhatsAppOtpChallenge, "deleteOne", async () => ({ deletedCount: 1 }));
+  t.mock.method(whatsappOtpService, "sendWhatsAppOTP", async () => {
+    const error = new Error("OTP request failed");
+    error.status = 400;
+    error.providerMessage = "This phone number is not registered on WhatsApp.";
+    throw error;
+  });
+  const response = makeResponse();
+
+  await controller.sendWhatsAppOtp({
+    body: { phone: testPhone, purpose: "mobile_login" },
+    ip: "192.0.2.2",
+  }, response);
+
+  assert.equal(response.statusCode, 400);
+  assert.match(response.body.message, /active on WhatsApp/i);
+  assert.equal(cleanup.mock.callCount(), 1);
+});
+
 test("unknown or unverified profile phones cannot authenticate through mobile login", async (t) => {
   allowRateLimits(t);
   const challenge = makeChallenge();
