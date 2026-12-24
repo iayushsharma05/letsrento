@@ -3,20 +3,38 @@ import AccountStatus from "../components/AccountStatus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { updateProfile } from "../services/authApi";
+import {
+  createOnboardingPhoneVerificationSession,
+  resendWhatsAppOtp,
+  sendPhoneOtp,
+  updateProfile,
+  verifyWhatsAppOtp,
+} from "../services/authApi";
 import { useAuth } from "../context/AuthContext";
 import { LOCATION_STORAGE_KEY } from "../services/location";
 import { BusyLabel } from "../components/LoadingStates";
+import OtpCodeEntry from "../auth/components/OtpCodeEntry";
+import VerifiedBadge from "../components/VerifiedBadge";
+
+const localNumber = (value = "") => {
+  const digits = String(value).replace(/\D/g, "");
+  return (digits.startsWith("91") && digits.length === 12 ? digits.slice(2) : digits).slice(0, 10);
+};
 
 const CompleteProfile = () => {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, signIn } = useAuth();
   const navigate = useNavigate();
   const fromProfile = useLocation().state?.fromProfile;
   const [saving, setSaving] = useState(false);
   const [detectingLocation, setDetectingLocation] = useState(false);
+  const [phoneLoading, setPhoneLoading] = useState(false);
+  const [phoneError, setPhoneError] = useState("");
+  const [verificationToken, setVerificationToken] = useState("");
+  const [challengeToken, setChallengeToken] = useState("");
+  const isPhoneVerified = user?.isPhoneVerified === true;
   const [form, setForm] = useState({
     firstName: user.firstName || "", lastName: user.lastName || "", email: user.email || "",
-    username: user.username || "", phone: user.phone || user.mobile || "",
+    username: user.username || "", phone: localNumber(user.phone || user.mobile || ""),
     gender: user.gender === "Prefer not to say" ? "" : user.gender || "", city: user.city || "",
   });
   const [locationStatus, setLocationStatus] = useState(user.city ? "" : "We can use your location to set your city.");
@@ -67,9 +85,13 @@ const CompleteProfile = () => {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (!isPhoneVerified) {
+      toast.error("Verify your mobile number before completing your profile.");
+      return;
+    }
     try {
       setSaving(true);
-      const response = await updateProfile(form);
+      const response = await updateProfile({ ...form, phone: `+91${form.phone}` });
       updateUser(response.user);
       toast.success(response.message);
       navigate(fromProfile ? "/profile" : "/choose-role", { replace: true });
@@ -82,14 +104,85 @@ const CompleteProfile = () => {
 
   const change = (event) => {
     if (event.target.name === "city") cityEdited.current = true;
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    const value = event.target.name === "phone"
+      ? event.target.value.replace(/\D/g, "").slice(0, 10)
+      : event.target.value;
+    setForm((current) => ({ ...current, [event.target.name]: value }));
+  };
+
+  const requestPhoneOtp = async () => {
+    if (!/^[6-9]\d{9}$/.test(form.phone)) {
+      setPhoneError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    try {
+      setPhoneLoading(true);
+      setPhoneError("");
+      const session = verificationToken
+        ? { verificationToken }
+        : await createOnboardingPhoneVerificationSession();
+      setVerificationToken(session.verificationToken);
+      const challenge = await sendPhoneOtp(`+91${form.phone}`, "account_verification", {
+        verificationToken: session.verificationToken,
+      });
+      setChallengeToken(challenge.challengeToken);
+      toast.success("A WhatsApp verification code has been sent.");
+    } catch (error) {
+      setPhoneError(error.response?.data?.message || "Could not send a WhatsApp code.");
+    } finally {
+      setPhoneLoading(false);
+    }
+  };
+
+  const verifyPhone = async (otp) => {
+    try {
+      setPhoneLoading(true);
+      setPhoneError("");
+      const response = await verifyWhatsAppOtp(
+        challengeToken,
+        otp,
+        "account_verification",
+        verificationToken
+      );
+      setForm((current) => ({ ...current, phone: localNumber(response.user.phone) }));
+      setChallengeToken("");
+      setVerificationToken("");
+      signIn(response.user, response.token);
+      toast.success("Mobile number verified.");
+    } catch (error) {
+      setPhoneError(error.response?.data?.message || "Could not verify this mobile number.");
+    } finally {
+      setPhoneLoading(false);
+    }
+  };
+
+  const resendPhoneOtp = async () => {
+    try {
+      setPhoneLoading(true);
+      setPhoneError("");
+      await resendWhatsAppOtp(challengeToken, "account_verification", verificationToken);
+      return true;
+    } catch (error) {
+      setPhoneError(error.response?.data?.message || "Could not resend the WhatsApp code.");
+      return false;
+    } finally {
+      setPhoneLoading(false);
+    }
+  };
+
+  const editPhone = () => {
+    setChallengeToken("");
+    setVerificationToken("");
+    setPhoneError("");
   };
 
   return <main className="auth-page"><section className="login-card complete-profile">
     <BrandLogo className="brand-centered" />
     <AccountStatus user={user} />
     <h1>Complete your profile</h1>
-    <p>Confirm your profile and city. Manage mobile-number changes in account security settings.</p>
+    <p>{isPhoneVerified
+      ? "Confirm your profile and city. Manage mobile-number changes in account security settings."
+      : "Confirm your profile and verify your mobile number to continue."}</p>
     <form className="signup-form" onSubmit={submit}>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="firstName">First name</label><input id="firstName" name="firstName" className="form-control auth-input" value={form.firstName} onChange={change} required /></div>
@@ -98,7 +191,35 @@ const CompleteProfile = () => {
       <div className="form-field"><label className="auth-label" htmlFor="email">Email address</label><input id="email" name="email" type="email" className="form-control auth-input" value={form.email} readOnly /></div>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" minLength={3} maxLength={30} className="form-control auth-input" value={form.username} onChange={change} required /></div>
-        <div className="form-field"><label className="auth-label" htmlFor="phone">Verified mobile number</label><input id="phone" name="phone" type="tel" autoComplete="tel" className="form-control auth-input" value={form.phone} readOnly required /></div>
+        <div className="form-field">
+          <label className="auth-label" htmlFor="phone">
+            {isPhoneVerified ? <>Verified mobile number <VerifiedBadge /></> : "Mobile number"}
+          </label>
+          <div className="auth-phone-field">
+            <span>+91</span>
+            <input
+              id="phone"
+              name="phone"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              maxLength={10}
+              className="form-control auth-input"
+              value={form.phone}
+              onChange={change}
+              readOnly={isPhoneVerified}
+              disabled={!isPhoneVerified && Boolean(challengeToken)}
+              required
+              aria-describedby={phoneError ? "profile-phone-error" : undefined}
+            />
+          </div>
+          {isPhoneVerified
+            ? <small className="form-text d-block">Manage mobile-number changes in account security settings.</small>
+            : !challengeToken && <button type="button" className="signup-btn mt-2" onClick={requestPhoneOtp} disabled={phoneLoading}>
+              <BusyLabel busy={phoneLoading} label="Sending WhatsApp code…">Send OTP <i className="bi bi-arrow-right" /></BusyLabel>
+            </button>}
+          {phoneError && !challengeToken && <p id="profile-phone-error" className="whatsapp-auth-error" role="alert">{phoneError}</p>}
+        </div>
       </div>
       <div className="form-row">
         <div className="form-field"><label className="auth-label" htmlFor="gender">Gender (optional)</label><select id="gender" name="gender" className="form-select auth-input" value={form.gender} onChange={change}><option value="">Prefer not to say</option><option>Male</option><option>Female</option><option>Non-binary</option></select></div>
@@ -108,9 +229,22 @@ const CompleteProfile = () => {
         <button type="button" className="btn btn-link p-0" onClick={detectLocation} disabled={detectingLocation || saving}><BusyLabel busy={detectingLocation} label="Detecting location…"><i className="bi bi-geo-alt me-1" />Use my current location</BusyLabel></button>
         {locationStatus && <small className="form-text d-block" role="status">{locationStatus} Location lookup by OpenStreetMap.</small>}
       </div>
-      <button className="signup-btn" disabled={saving} type="submit"><BusyLabel busy={saving} label="Saving profile…">{fromProfile ? "Save profile" : "Continue"} <i className="bi bi-arrow-right" /></BusyLabel></button>
+      <button className="signup-btn" disabled={saving || !isPhoneVerified} type="submit"><BusyLabel busy={saving} label="Saving profile…">{fromProfile ? "Save profile" : "Continue"} <i className="bi bi-arrow-right" /></BusyLabel></button>
       {fromProfile && <Link className="text-center" to="/profile" replace>Cancel</Link>}
     </form>
+    {!isPhoneVerified && challengeToken && <>
+      <p className="whatsapp-auth-copy mt-3">Enter the six-digit code sent to <strong>+91 ••••••{form.phone.slice(-4)}</strong>.</p>
+      <OtpCodeEntry
+        purpose="account_verification"
+        challengeToken={challengeToken}
+        loading={phoneLoading}
+        errorMessage={phoneError}
+        onVerify={verifyPhone}
+        onResend={resendPhoneOtp}
+      />
+      <button type="button" className="whatsapp-auth-change mt-3" onClick={editPhone} disabled={phoneLoading}>Edit mobile number</button>
+    </>}
+    {!isPhoneVerified && <small className="form-text d-block mt-2">Verify your mobile number before completing your profile.</small>}
   </section></main>;
 };
 

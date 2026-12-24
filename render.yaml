@@ -33,6 +33,12 @@ services:
         value: LetsRento
       - key: OTP_HMAC_SECRET
         sync: false
+      - key: OPENWA_BASE_URL
+        sync: false
+      - key: OPENWA_APP_SLUG
+        sync: false
+      - key: OPENWA_API_KEY
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

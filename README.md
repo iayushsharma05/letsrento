@@ -37,6 +37,7 @@ The API routes are mounted under `/api/auth`:
 - `POST /api/auth/send-whatsapp-otp`
 - `POST /api/auth/verify-whatsapp-otp`
 - `POST /api/auth/resend-whatsapp-otp`
+- `POST /api/auth/onboarding/phone-verification` (issues a restricted verification token for a signed-in, unverified account)
 - `POST /api/auth/change-phone` (authenticated and reauthenticated number replacement)
 - `POST /api/auth/change-password` (authenticated)
 - `POST /api/auth/logout-all` (revoke every refresh session)

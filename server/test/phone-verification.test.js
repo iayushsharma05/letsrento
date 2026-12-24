@@ -112,6 +112,64 @@ test("the restricted token cannot access protected routes but is scoped to the v
   assert.equal(passed, true);
 });
 
+test("an unverified signed-in account can create only a restricted onboarding verification token", async (t) => {
+  mockEnvironment(t);
+  const user = testUser();
+  user.isPhoneVerified = false;
+  t.mock.method(User, "findById", async () => user);
+  const accessToken = jwt.sign({
+    userId: user._id.toString(),
+    sessionVersion: 0,
+  }, process.env.JWT_SECRET, { expiresIn: "15m" });
+  const res = response();
+
+  await authController.createOnboardingPhoneVerificationSession({
+    headers: { authorization: `Bearer ${accessToken}` },
+    method: "POST",
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  const payload = jwt.verify(res.body.verificationToken, process.env.JWT_SECRET);
+  assert.equal(payload.type, "phone_verification");
+  assert.equal(payload.userId, user._id.toString());
+  assert.equal(res.body.token, undefined);
+});
+
+test("verified, admin, and stale sessions cannot start onboarding phone verification", async (t) => {
+  mockEnvironment(t);
+  const user = testUser();
+  user.isPhoneVerified = true;
+  const accessToken = jwt.sign({
+    userId: user._id.toString(),
+    sessionVersion: 0,
+  }, process.env.JWT_SECRET);
+  t.mock.method(User, "findById", async () => user);
+  const verified = response();
+  await authController.createOnboardingPhoneVerificationSession({
+    headers: { authorization: `Bearer ${accessToken}` },
+    method: "POST",
+  }, verified);
+  assert.equal(verified.statusCode, 409);
+
+  user.isPhoneVerified = false;
+  user.role = "admin";
+  const admin = response();
+  await authController.createOnboardingPhoneVerificationSession({
+    headers: { authorization: `Bearer ${accessToken}` },
+    method: "POST",
+  }, admin);
+  assert.equal(admin.statusCode, 403);
+
+  user.role = "tenant";
+  user.sessionVersion = 1;
+  const stale = response();
+  await authController.createOnboardingPhoneVerificationSession({
+    headers: { authorization: `Bearer ${accessToken}` },
+    method: "POST",
+  }, stale);
+  assert.equal(stale.statusCode, 401);
+});
+
 test("refresh rotation preserves the original absolute session expiry", async (t) => {
   mockEnvironment(t);
   const user = testUser();

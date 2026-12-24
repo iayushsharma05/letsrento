@@ -28,6 +28,9 @@ const ProtectedRoute = ({ children, needsRole = false }) => {
     const preserveDestination = pathname === "/messages/chat" || pathname === "/notifications";
     return <Navigate to={preserveDestination ? `/login?redirect=${encodeURIComponent(pathname + search)}` : "/login"} replace />;
   }
+  if (user.role !== "admin" && pathname !== "/complete-profile" && user.profileComplete !== true) {
+    return <Navigate to="/complete-profile" replace />;
+  }
   if (needsRole && !user.role) return <Navigate to="/choose-role" replace />;
   return children;
 };

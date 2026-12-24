@@ -13,6 +13,7 @@ const {
   googleSignIn,
   switchAccount,
   refreshSession,
+  createOnboardingPhoneVerificationSession,
   updateProfile,
   updateProfilePicture,
   logoutAllSessions,
@@ -85,6 +86,7 @@ router.post("/logout", logout);
 router.post("/logout-all", authenticate, logoutAllSessions);
 router.post("/change-password", authenticate, changePassword);
 router.get("/me", authenticate, getCurrentUser);
+router.post("/onboarding/phone-verification", createOnboardingPhoneVerificationSession);
 router.patch("/role", authenticate, selectRole);
 router.post("/forgot-password", startPasswordReset);
 router.post("/verify-reset-otp", verifyPasswordReset);

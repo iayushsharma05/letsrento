@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const RefreshSession = require("../models/RefreshSession");
 const PendingRegistration = require("../models/PendingRegistration");
 const WhatsAppOtpChallenge = require("../models/WhatsAppOtpChallenge");
 const authController = require("../controllers/auth.controller");
@@ -230,6 +231,67 @@ test("account verification rejects requests without the restricted verification 
   }, response);
   assert.equal(response.statusCode, 401);
   assert.equal(gateway.mock.callCount(), 0);
+});
+
+test("account verification saves the mobile fields and issues a normal session", async (t) => {
+  allowRateLimits(t);
+  const userId = "64b000000000000000000001";
+  const challenge = makeChallenge({
+    purpose: "account_verification",
+    userId,
+    verificationSessionId: "verification-jti",
+  });
+  const user = new User({
+    _id: userId,
+    email: "google@example.com",
+    googleId: "google-subject",
+    authenticationProviders: ["google"],
+    role: "tenant",
+    sessionVersion: 1,
+    isPhoneVerified: true,
+    phone: testPhone,
+    mobile: testPhone,
+    phoneVerifiedAt: new Date(),
+    whatsappPhone: testPhone,
+    whatsappPhoneVerifiedAt: new Date(),
+  });
+  t.mock.method(WhatsAppOtpChallenge, "findOne", async () => challenge);
+  t.mock.method(WhatsAppOtpChallenge, "findOneAndUpdate", async (_query, update) => {
+    assert.equal(update.$set.consumedAt instanceof Date, true);
+    return challenge;
+  });
+  t.mock.method(whatsappOtpService, "verifyWhatsAppOTP", async () => true);
+  t.mock.method(User, "findOne", () => ({ select: async () => null }));
+  t.mock.method(User, "findOneAndUpdate", async (query, update) => {
+    assert.equal(query._id, userId);
+    assert.deepEqual(update.$set, {
+      phone: testPhone,
+      mobile: testPhone,
+      isPhoneVerified: true,
+      phoneVerifiedAt: update.$set.phoneVerifiedAt,
+      whatsappPhone: testPhone,
+      whatsappPhoneVerifiedAt: update.$set.whatsappPhoneVerifiedAt,
+    });
+    assert.equal(update.$set.phoneVerifiedAt instanceof Date, true);
+    assert.equal(update.$set.whatsappPhoneVerifiedAt instanceof Date, true);
+    assert.equal(update.$addToSet.authenticationProviders, "whatsapp");
+    return user;
+  });
+  t.mock.method(RefreshSession, "deleteMany", async () => ({ deletedCount: 0 }));
+  t.mock.method(authController, "issueSession", async () => ({ accessToken: "full-session-token" }));
+  const res = makeResponse();
+
+  await controller.verifyWhatsAppOtp({
+    body: { challengeToken, otp: "482915", purpose: "account_verification" },
+    phoneVerification: { userId, jti: "verification-jti" },
+    ip: "192.0.2.1",
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.token, "full-session-token");
+  assert.equal(res.body.user.phone, testPhone);
+  assert.equal(res.body.user.isPhoneVerified, true);
+  assert.equal(res.body.user.phoneVerifiedAt instanceof Date, true);
 });
 
 test("a verified phone cannot be claimed by another account during replacement", async (t) => {

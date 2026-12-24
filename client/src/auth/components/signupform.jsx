@@ -30,7 +30,14 @@ const SignupForm = () => {
     try {
       setLoading(true);
       setError("");
-      const response = await signupUser(data);
+      const response = await signupUser({
+        firstName: data.firstName,
+        lastName: data.lastName,
+        username: data.username,
+        email: data.email,
+        phone: data.phone,
+        terms: data.terms,
+      });
       setPendingPhone(data.phone);
       setChallengeToken(response.challengeToken);
       setStep("phone");

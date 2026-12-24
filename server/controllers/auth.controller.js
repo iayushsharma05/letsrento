@@ -239,6 +239,49 @@ const getCurrentUser = async (req, res) => {
   }
 };
 
+const createOnboardingPhoneVerificationSession = async (req, res) => {
+  const hasBearer = req.headers.authorization?.startsWith("Bearer ");
+  const token = hasBearer
+    ? req.headers.authorization.slice(7)
+    : req.cookies?.letsrento_session;
+  if (!token || !process.env.JWT_SECRET) {
+    return res.status(401).json({ success: false, message: "Sign in to verify your mobile number." });
+  }
+  if (!hasBearer && !hasValidCsrfToken(req)) {
+    return res.status(403).json({ success: false, message: "The request could not be verified." });
+  }
+
+  let payload;
+  try {
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({ success: false, message: "Your session has expired. Please log in again." });
+  }
+  if (!payload.userId || payload.type) {
+    return res.status(401).json({ success: false, message: "A valid sign-in session is required." });
+  }
+
+  try {
+    const user = await User.findById(payload.userId);
+    if (!user || Number(payload.sessionVersion || 0) !== Number(user.sessionVersion || 0)) {
+      return res.status(401).json({ success: false, message: "Your session has expired. Please log in again." });
+    }
+    if (user.role === "admin") {
+      return res.status(403).json({ success: false, message: "Admin accounts cannot use mobile onboarding." });
+    }
+    if (user.isPhoneVerified === true) {
+      return res.status(409).json({ success: false, message: "This account's mobile number is already verified." });
+    }
+    return res.json({
+      success: true,
+      verificationToken: createPhoneVerificationToken(user),
+    });
+  } catch (error) {
+    console.error("Onboarding phone session failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not start mobile verification." });
+  }
+};
+
 const logoutAllSessions = async (req, res) => {
   if (!hasValidCsrfToken(req)) {
     return res.status(403).json({ success: false, message: "The sign-out request could not be verified." });
@@ -267,6 +310,9 @@ const selectRole = async (req, res) => {
     const user = await User.findById(req.auth.userId);
     if (!user) return res.status(404).json({ success: false, message: "User not found." });
     if (user.role === "admin") return res.status(403).json({ success: false, message: "Admin accounts cannot change roles." });
+    if (!publicUser(user).profileComplete) {
+      return res.status(403).json({ success: false, message: "Complete your profile before choosing an account type." });
+    }
     user.role = role;
     user.activeRole = role;
     user.roles = [...new Set([...(user.roles || []), role])];
@@ -603,6 +649,7 @@ module.exports = {
   googleSignIn,
   switchAccount,
   refreshSession,
+  createOnboardingPhoneVerificationSession,
   updateProfile,
   updateProfilePicture,
   changePassword,

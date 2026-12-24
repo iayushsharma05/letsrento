@@ -76,7 +76,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use((response) => response, async (error) => {
   const originalRequest = error.config;
   const requestUrl = originalRequest?.url || "";
-  const isAuthFlow = /\/auth\/(signup|complete-registration|login|google|refresh|forgot-password|verify-reset-otp|reset-password|verification\/|otp\/|send-whatsapp-otp|verify-whatsapp-otp|resend-whatsapp-otp|link-whatsapp|complete-whatsapp-registration)/.test(requestUrl);
+  const isAuthFlow = /\/auth\/(signup|complete-registration|login|google|refresh|forgot-password|verify-reset-otp|reset-password|verification\/|otp\/|send-whatsapp-otp|verify-whatsapp-otp|resend-whatsapp-otp|link-whatsapp|complete-whatsapp-registration|onboarding\/phone-verification)/.test(requestUrl);
   if (error.response?.status !== 401 || !originalRequest || originalRequest._retry || isAuthFlow) {
     return Promise.reject(error);
   }

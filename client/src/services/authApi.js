@@ -19,6 +19,8 @@ export const updateProfilePicture = async (file) => {
   return (await api.put("/auth/profile/picture", formData, { headers: { "Content-Type": "multipart/form-data" } })).data;
 };
 export const googleSignIn = async (credential) => (await api.post("/auth/google", { credential })).data;
+export const createOnboardingPhoneVerificationSession = async () =>
+  (await api.post("/auth/onboarding/phone-verification", {})).data;
 export const sendPhoneOtp = async (phone, purpose, details = {}) => {
   const { verificationToken, ...requestDetails } = details;
   return (await api.post("/auth/send-whatsapp-otp", { phone, purpose, ...requestDetails }, {
