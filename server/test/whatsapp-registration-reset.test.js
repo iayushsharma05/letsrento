@@ -267,3 +267,48 @@ test("OpenWA requests trim a trailing slash from the configured base URL", async
   assert.equal(result.success, true);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test("OpenWA incorrect OTP responses are treated as failed attempts", async (t) => {
+  const names = ["OPENWA_BASE_URL", "OPENWA_APP_SLUG", "OPENWA_API_KEY"];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  });
+  process.env.OPENWA_BASE_URL = "https://openwa.example";
+  process.env.OPENWA_APP_SLUG = "letsrento";
+  process.env.OPENWA_API_KEY = "test-key";
+  t.mock.method(global, "fetch", async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({ ok: false, verified: false, error: "Invalid OTP." }),
+  }));
+
+  assert.equal(await whatsappOtpService.verifyWhatsAppOTP(phone, "111111"), false);
+});
+
+test("OpenWA missing or expired OTP responses require a resend", async (t) => {
+  const names = ["OPENWA_BASE_URL", "OPENWA_APP_SLUG", "OPENWA_API_KEY"];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  });
+  process.env.OPENWA_BASE_URL = "https://openwa.example";
+  process.env.OPENWA_APP_SLUG = "letsrento";
+  process.env.OPENWA_API_KEY = "test-key";
+  t.mock.method(global, "fetch", async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({ ok: false, verified: false, error: "OTP not found or already used." }),
+  }));
+
+  await assert.rejects(
+    whatsappOtpService.verifyWhatsAppOTP(phone, "482915"),
+    { name: "OtpExpiredError" }
+  );
+});

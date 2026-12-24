@@ -34,11 +34,17 @@ async function requestOTP(endpoint, payload) {
     }
   );
 
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
 
-  if (!response.ok || data.ok !== true) {
+  if (!response.ok || data?.ok !== true) {
     const error = new Error("OTP request failed");
     error.status = response.status;
+    error.providerMessage = typeof data?.error === "string" ? data.error : "";
     throw error;
   }
 
@@ -65,10 +71,24 @@ async function verifyWhatsAppOTP(phone, otp) {
     throw new Error("Invalid OTP format");
   }
 
-  const data = await requestOTP("verify-otp", {
-    phone: number,
-    otp: String(otp),
-  });
+  let data;
+  try {
+    data = await requestOTP("verify-otp", {
+      phone: number,
+      otp: String(otp),
+    });
+  } catch (error) {
+    if (error?.status === 400) {
+      if (/invalid otp/i.test(error.providerMessage || "")) {
+        return false;
+      }
+
+      const expired = new Error("OTP expired or no longer available");
+      expired.name = "OtpExpiredError";
+      throw expired;
+    }
+    throw error;
+  }
 
   return data.verified === true;
 }
