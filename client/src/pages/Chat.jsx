@@ -36,9 +36,12 @@ const latestChange = (messages, since = "") => messages.reduce((latest, message)
 }, since);
 const sharingLabel = { single: "Single", double: "Double", triple: "Three", quadruple: "Four" };
 const sharingPeople = { single: 1, double: 2, triple: 3, quadruple: 4 };
-const roomsNeeded = (sharing, capacity) => sharingPeople[sharing] && Number(capacity)
-  ? Math.ceil(sharingPeople[sharing] / Number(capacity))
-  : 0;
+const canJoinSharingOption = (room, sharing) => {
+  const people = sharingPeople[sharing];
+  if (!room || !people || people > Number(room.capacity)) return false;
+  if (room.partialOccupancies?.some((partial) => partial.sharing === sharing && partial.occupants < people)) return true;
+  return Number(room.emptyRooms ?? room.availableRooms) > 0;
+};
 
 function dayLabel(date) {
   const today = new Date();
@@ -174,18 +177,21 @@ function Conversation({ user, propertyId, participant }) {
     if (data?.property.propertyType !== "PG") return;
     if (data.property.roomCapacities?.length) {
       const rates = data.property.sharingRates || [];
-      const nextSharing = rates.some((option) => option.sharing === sharingType) ? sharingType : rates[0]?.sharing || "";
+      const availableRates = rates.filter((option) =>
+        data.property.roomCapacities.some((room) => canJoinSharingOption(room, option.sharing)));
+      const nextSharing = availableRates.some((option) => option.sharing === sharingType)
+        ? sharingType
+        : availableRates[0]?.sharing || "";
       const sharingRate = rates.find((option) => option.sharing === nextSharing);
       const possibleRooms = (data.property.roomCapacities || []).filter((room) =>
-        room.availableRooms >= roomsNeeded(nextSharing, room.capacity));
+        canJoinSharingOption(room, nextSharing));
       const nextCapacity = possibleRooms.some((room) => String(room.capacity) === roomCapacity)
         ? roomCapacity
         : String(possibleRooms[0]?.capacity || "");
       if (sharingType !== nextSharing) setSharingType(nextSharing);
       if (roomCapacity !== nextCapacity) setRoomCapacity(nextCapacity);
-      const requiredRooms = roomsNeeded(nextSharing, nextCapacity);
-      if (sharingRate && requiredRooms && (!offerAmount || sharingType !== nextSharing || roomCapacity !== nextCapacity)) {
-        setOfferAmount(String(sharingRate.rent * requiredRooms));
+      if (sharingRate && nextCapacity && (!offerAmount || sharingType !== nextSharing || roomCapacity !== nextCapacity)) {
+        setOfferAmount(String(sharingRate.rent));
       }
       return;
     }
@@ -434,7 +440,7 @@ function Conversation({ user, propertyId, participant }) {
             {deal?.offerAmount > 0 && <strong>{rent(deal.offerAmount)} / month</strong>}
             {deal?.sharingType && <p className="small mb-1">
               Room option · {sharingLabel[deal.sharingType]} sharing
-              {deal.roomCapacity ? ` · ${deal.roomsRequested} ${deal.roomCapacity}-person room(s)` : ""}
+              {deal.roomCapacity ? ` · ${deal.inventoryMode === "shared_slot" ? `${deal.roomCapacity}-person room` : `${deal.roomsRequested} ${deal.roomCapacity}-person room(s)`}` : ""}
             </p>}
             {deal?.moveInDate && <p className="small mb-1">Move-in · {moveDate(deal.moveInDate)}</p>}
             {!isDealConfirmed && <p className="small mt-2">Contact numbers unlock when both sides confirm the deal.</p>}
@@ -488,22 +494,22 @@ function Conversation({ user, propertyId, participant }) {
               <form className="row g-2 mt-2" onSubmit={handleCreateOffer}>
                 {data.property.propertyType === "PG" && data.property.roomCapacities?.length > 0 ? <>
                   <div className="col-12">
-                    <label className="form-label small fw-semibold" htmlFor="offer-sharing">How many people will share?</label>
+                    <label className="form-label small fw-semibold" htmlFor="offer-sharing">Choose your room sharing</label>
                     <select id="offer-sharing" className="form-select" value={sharingType} onChange={(event) => {
                       const nextSharing = event.target.value;
                       const nextCapacity = data.property.roomCapacities.find((room) =>
-                        room.availableRooms >= roomsNeeded(nextSharing, room.capacity));
+                        canJoinSharingOption(room, nextSharing));
                       const rate = data.property.sharingRates.find((option) => option.sharing === nextSharing);
                       setSharingType(nextSharing);
                       setRoomCapacity(String(nextCapacity?.capacity || ""));
-                      if (rate && nextCapacity) setOfferAmount(String(rate.rent * roomsNeeded(nextSharing, nextCapacity.capacity)));
+                      if (rate && nextCapacity) setOfferAmount(String(rate.rent));
                     }} required>
                       <option value="">Choose sharing option</option>
                       {data.property.sharingRates.map((option) => {
                         const canBook = data.property.roomCapacities.some((room) =>
-                          room.availableRooms >= roomsNeeded(option.sharing, room.capacity));
+                          canJoinSharingOption(room, option.sharing));
                         return <option key={option.sharing} value={option.sharing} disabled={!canBook}>
-                          {sharingLabel[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")} / room
+                          {sharingLabel[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")} / person / month
                         </option>;
                       })}
                     </select>
@@ -511,20 +517,19 @@ function Conversation({ user, propertyId, participant }) {
                   <div className="col-12">
                     <label className="form-label small fw-semibold" htmlFor="offer-capacity">Room capacity</label>
                     <select id="offer-capacity" className="form-select" value={roomCapacity} onChange={(event) => {
-                      const capacity = Number(event.target.value);
                       const rate = data.property.sharingRates.find((option) => option.sharing === sharingType);
                       setRoomCapacity(event.target.value);
-                      if (rate) setOfferAmount(String(rate.rent * roomsNeeded(sharingType, capacity)));
+                      if (rate) setOfferAmount(String(rate.rent));
                     }} required>
                       <option value="">Choose available room capacity</option>
                       {data.property.roomCapacities.map((room) => {
-                        const requiredRooms = roomsNeeded(sharingType, room.capacity);
-                        return <option key={room.capacity} value={room.capacity} disabled={!requiredRooms || room.availableRooms < requiredRooms}>
-                          {room.capacity}-person rooms · {room.availableRooms} available · need {requiredRooms}
+                        const partial = room.partialOccupancies?.find((option) => option.sharing === sharingType);
+                        return <option key={room.capacity} value={room.capacity} disabled={!canJoinSharingOption(room, sharingType)}>
+                          {room.capacity}-person rooms · {room.availableRooms} not full · {partial ? `${partial.occupants}/${sharingPeople[sharingType]} occupied` : `${room.emptyRooms ?? room.availableRooms} empty`}
                         </option>;
                       })}
                     </select>
-                    {roomCapacity && <small className="text-secondary">This group needs {roomsNeeded(sharingType, roomCapacity)} room(s).</small>}
+                    {roomCapacity && <small className="text-secondary">Each confirmed renter fills one spot. Room availability decreases when all {sharingPeople[sharingType]} sharing spots are filled.</small>}
                   </div>
                 </> : data.property.propertyType === "PG" && <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-sharing">PG room sharing</label>
@@ -540,7 +545,7 @@ function Conversation({ user, propertyId, participant }) {
                   </select>
                 </div>}
                 <div className="col-12">
-                  <label className="form-label small fw-semibold" htmlFor="offer-amount">{data.property.propertyType === "PG" ? "Monthly rent offer for the group (₹)" : "Monthly rent offer (₹)"}</label>
+                  <label className="form-label small fw-semibold" htmlFor="offer-amount">{data.property.propertyType === "PG" ? "Monthly rent offer for this renter (₹)" : "Monthly rent offer (₹)"}</label>
                   <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} required />
                 </div>
                 <div className="col-12">

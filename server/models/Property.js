@@ -23,10 +23,17 @@ const roomOptionSchema = new mongoose.Schema({
   rent: { type: Number, min: 1, required: true },
 }, { _id: false });
 
+const partialOccupancySchema = new mongoose.Schema({
+  sharing: { type: String, enum: ["single", "double", "triple", "quadruple"], required: true },
+  occupants: { type: Number, min: 1, max: 3, required: true },
+}, { _id: false });
+
 const roomCapacitySchema = new mongoose.Schema({
   capacity: { type: Number, enum: [3, 4], required: true },
   totalRooms: { type: Number, min: 0, required: true },
   availableRooms: { type: Number, min: 0, required: true },
+  emptyRooms: { type: Number, min: 0 },
+  partialOccupancies: { type: [partialOccupancySchema], default: [] },
 }, { _id: false });
 
 const sharingRateSchema = new mongoose.Schema({
@@ -82,6 +89,13 @@ propertySchema.pre("validate", function generatePropertyId() {
       if (new Set(sharingRates).size !== sharingRates.length) this.invalidate("sharingRates", "Each PG sharing rent can only be listed once.");
       if (this.roomCapacities.some((room) => room.availableRooms > room.totalRooms)) {
         this.invalidate("roomCapacities", "Available rooms cannot exceed the total rooms.");
+      }
+      if (this.roomCapacities.some((room) =>
+        room.emptyRooms != null && (
+          room.emptyRooms > room.availableRooms
+          || room.availableRooms - room.emptyRooms !== room.partialOccupancies.length
+        ))) {
+        this.invalidate("roomCapacities", "Room availability does not match the sharing groups in progress.");
       }
     } else if (!this.roomOptions.length || !this.roomOptions.some((option) => option.totalRooms > 0)) {
       this.invalidate("roomOptions", "Add at least one PG room or PG sharing option.");

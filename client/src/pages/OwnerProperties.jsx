@@ -299,15 +299,15 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         {form.propertyType === "PG" ? (
           <fieldset className="listing-choice-fieldset">
             <legend>Physical rooms and their capacity</legend>
-            <p className="small text-secondary">Enter how many rooms can hold 3 or 4 people. Availability will be reduced by the number of rooms a confirmed renter group needs.</p>
+            <p className="small text-secondary">Enter how many physical rooms can hold 3 or 4 people. A room stays available until its selected sharing arrangement is full.</p>
             {pgCapacities.map(({ capacity }) => {
               const room = pgCapacities.find((item) => item.capacity === capacity);
               return <label key={capacity}>{capacity}-person room count<input type="number" min="0" step="1" value={room.totalRooms} onChange={(event) => setPgCapacities((current) => current.map((item) => item.capacity === capacity ? { ...item, totalRooms: event.target.value } : item))} /></label>;
             })}
-            <p className="small text-secondary mt-3 mb-2">Set the monthly rent for one room under each sharing arrangement.</p>
+            <p className="small text-secondary mt-3 mb-2">Set the monthly rent per renter for each sharing arrangement.</p>
             {pgSharingTypes.map(({ value, label }) => {
               const option = pgSharingRates.find((item) => item.sharing === value);
-              return <label key={value}>{label} rent / room / month (₹)<input type="number" min="1" step="1" value={option.rent} onChange={(event) => setPgSharingRates((current) => current.map((item) => item.sharing === value ? { ...item, rent: event.target.value } : item))} /></label>;
+              return <label key={value}>{label} rent / person / month (₹)<input type="number" min="1" step="1" value={option.rent} onChange={(event) => setPgSharingRates((current) => current.map((item) => item.sharing === value ? { ...item, rent: event.target.value } : item))} /></label>;
             })}
           </fieldset>
         ) : (
@@ -439,7 +439,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         <span>{Number(form.securityDeposit) ? `₹${Number(form.securityDeposit).toLocaleString("en-IN")} deposit` : "No deposit"}</span>
         <span>{form.availableFrom ? `From ${new Date(`${form.availableFrom}T00:00:00`).toLocaleDateString("en-IN")}` : "Move-in immediately"}</span>
         {form.propertyType === "PG"
-          ? pgSharingRates.filter((option) => Number(option.rent) > 0).map((option) => <strong key={option.sharing}>{pgSharingTypes.find((type) => type.value === option.sharing)?.label}: ₹{Number(option.rent).toLocaleString("en-IN")} / room / month</strong>)
+          ? pgSharingRates.filter((option) => Number(option.rent) > 0).map((option) => <strong key={option.sharing}>{pgSharingTypes.find((type) => type.value === option.sharing)?.label}: ₹{Number(option.rent).toLocaleString("en-IN")} / person / month</strong>)
           : <strong>{form.rent ? `₹${Number(form.rent).toLocaleString("en-IN")} / month` : "Monthly rent"}</strong>}
       </div>
       <p className="listing-preview-description">{form.description || "Your property description will appear here."}</p>
@@ -512,7 +512,12 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                   <p>{property.city} · {property.configuration || `${property.bedrooms} bedrooms`} · {property.bathrooms} bathrooms</p>
                   <div className="my-property-facts">
                     {property.propertyType === "PG" && property.roomCapacities?.map((room) => (
-                      <span key={room.capacity}>{room.availableRooms}/{room.totalRooms} rooms available · capacity {room.capacity}</span>
+                      <span key={room.capacity}>
+                        {room.availableRooms}/{room.totalRooms} rooms not full · capacity {room.capacity}
+                        {room.partialOccupancies?.map((partial) => (
+                          <span key={partial.sharing}> · {partial.occupants}/{({ single: 1, double: 2, triple: 3, quadruple: 4 })[partial.sharing]} {partial.sharing} sharing filled</span>
+                        ))}
+                      </span>
                     ))}
                     <span><i className="bi bi-shield-check" /> Deposit ₹{Number(property.securityDeposit || 0).toLocaleString("en-IN")}</span>
                     <span><i className="bi bi-calendar-event" /> {property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Available immediately"}</span>

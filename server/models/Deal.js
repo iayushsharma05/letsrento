@@ -9,6 +9,7 @@ const dealSchema = new mongoose.Schema({
   sharingType: { type: String, enum: ["single", "double", "triple", "quadruple"] },
   roomCapacity: { type: Number, enum: [3, 4] },
   roomsRequested: { type: Number, min: 1 },
+  inventoryMode: { type: String, enum: ["shared_slot"] },
   moveInDate: Date,
   offerNote: { type: String, maxlength: 500 },
   offerCreatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },

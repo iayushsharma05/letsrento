@@ -5,8 +5,14 @@ const Notification = require("../models/Notification");
 const Property = require("../models/Property");
 const { confirmDeal } = require("../controllers/deal.controller");
 
-test("confirming a four-person group reserves two three-person rooms atomically", async (t) => {
-  const capacityInventory = [{ capacity: 3, totalRooms: 3, availableRooms: 3 }];
+test("confirming a shared PG offer reserves one sharing slot instead of a whole group", async (t) => {
+  const capacityInventory = [{
+    capacity: 3,
+    totalRooms: 2,
+    availableRooms: 2,
+    emptyRooms: 2,
+    partialOccupancies: [],
+  }];
   const property = {
     _id: "property-id",
     owner: { toString: () => "owner-id" },
@@ -18,9 +24,9 @@ test("confirming a four-person group reserves two three-person rooms atomically"
     _id: "deal-id",
     status: "accepted",
     ownerAccepted: true,
-    sharingType: "quadruple",
+    sharingType: "double",
     roomCapacity: 3,
-    roomsRequested: 2,
+    inventoryMode: "shared_slot",
   };
 
   let propertyLookups = 0;
@@ -28,15 +34,7 @@ test("confirming a four-person group reserves two three-person rooms atomically"
     if (propertyLookups++ === 0) return property;
     return { select: async () => ({ roomCapacities: capacityInventory }) };
   });
-  const updateProperty = t.mock.method(Property, "updateOne", async (filter, update) => {
-    if (update.$inc?.["roomCapacities.$.availableRooms"]) {
-      assert.equal(filter.roomCapacities.$elemMatch.capacity, 3);
-      assert.equal(filter.roomCapacities.$elemMatch.availableRooms.$gte, 2);
-      assert.equal(update.$inc["roomCapacities.$.availableRooms"], -2);
-      capacityInventory[0].availableRooms -= 2;
-    }
-    return { modifiedCount: 1 };
-  });
+  const updateProperty = t.mock.method(Property, "updateOne", async () => ({ modifiedCount: 1 }));
   t.mock.method(Deal, "findOne", async () => deal);
   t.mock.method(Deal, "updateOne", async () => ({ modifiedCount: 1 }));
   t.mock.method(Notification, "create", async () => ({}));
@@ -48,7 +46,9 @@ test("confirming a four-person group reserves two three-person rooms atomically"
   await confirmDeal({ auth: { userId: "renter-id" }, params: { propertyId: "property-id" } }, res);
 
   assert.equal(res.body.success, true);
-  assert.equal(res.body.deal.roomsRequested, 2);
-  assert.equal(capacityInventory[0].availableRooms, 1);
-  assert.equal(updateProperty.mock.calls[0].arguments[1].$inc["roomCapacities.$.availableRooms"], -2);
+  assert.equal(res.body.deal.roomsRequested, undefined);
+  assert.equal(res.body.message, "Deal confirmed. The selected sharing spot was reserved.");
+  assert.ok(updateProperty.mock.calls[0].arguments[0].$expr);
+  assert.ok(Array.isArray(updateProperty.mock.calls[0].arguments[1]));
+  assert.equal(updateProperty.mock.calls[0].arguments[1][0].$set.roomCapacities.$map.input.$ifNull[0], "$roomCapacities");
 });

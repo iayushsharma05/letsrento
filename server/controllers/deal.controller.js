@@ -3,7 +3,12 @@ const Deal = require("../models/Deal");
 const Property = require("../models/Property");
 const User = require("../models/User");
 const notifyUser = require("../services/notification.service");
-const { roomsRequired } = require("../utils/pgInventory");
+const {
+  canJoinSharingRoom,
+  sharingReservationAvailabilityFilter,
+  sharingReservationUpdate,
+  sharingReservationRollbackUpdate,
+} = require("../utils/pgInventory");
 
 const getDeal = async (req, res) => {
   const { userId } = req.auth;
@@ -47,6 +52,7 @@ const listMyOrders = async (req, res) => {
         sharingType: deal.sharingType,
         roomCapacity: deal.roomCapacity,
         roomsRequested: deal.roomsRequested,
+        inventoryMode: deal.inventoryMode,
         moveInDate: deal.moveInDate,
         updatedAt: deal.updatedAt,
         propertyId: property._id,
@@ -124,16 +130,14 @@ const createOffer = async (req, res) => {
     }
     let sharingType;
     let roomCapacity;
-    let roomsRequested;
     if (property.propertyType === "PG") {
       sharingType = req.body.sharingType;
       if (property.roomCapacities?.length) {
         roomCapacity = Number(req.body.roomCapacity);
-        roomsRequested = roomsRequired(sharingType, roomCapacity);
         const capacity = property.roomCapacities.find((room) => room.capacity === roomCapacity);
         const rate = property.sharingRates.find((option) => option.sharing === sharingType);
-        if (!rate || !capacity || !roomsRequested || capacity.availableRooms < roomsRequested) {
-          return res.status(409).json({ success: false, message: "Choose a sharing and room capacity with enough rooms available." });
+        if (!rate || !capacity || !canJoinSharingRoom(capacity, sharingType)) {
+          return res.status(409).json({ success: false, message: "Choose a sharing and room capacity that still has a spot available." });
         }
       } else {
         const option = property.roomOptions.find((room) => room.sharing === sharingType);
@@ -147,7 +151,7 @@ const createOffer = async (req, res) => {
       $set: {
         offerAmount,
         ...(sharingType ? { sharingType } : {}),
-        ...(roomCapacity ? { roomCapacity, roomsRequested } : {}),
+        ...(roomCapacity ? { roomCapacity, inventoryMode: "shared_slot" } : {}),
         moveInDate: moveInDate || null,
         offerNote: String(req.body.offerNote || "").trim(),
         offerCreatedBy: renter,
@@ -156,9 +160,8 @@ const createOffer = async (req, res) => {
         status: "pending",
       },
     };
-    if (!sharingType) {
-      offerUpdate.$unset = { sharingType: "", roomCapacity: "", roomsRequested: "" };
-    }
+    if (!sharingType) offerUpdate.$unset = { sharingType: "", roomCapacity: "", roomsRequested: "", inventoryMode: "" };
+    else if (roomCapacity) offerUpdate.$unset = { roomsRequested: "" };
     const deal = await Deal.findOneAndUpdate(
       { property: property._id, renter },
       offerUpdate,
@@ -201,7 +204,12 @@ const acceptOffer = async (req, res) => {
     if (!property.isAvailable) {
       return res.status(409).json({ success: false, message: "This property is no longer available." });
     }
-    if (property.propertyType === "PG" && deal.roomCapacity) {
+    if (property.propertyType === "PG" && deal.inventoryMode === "shared_slot" && deal.roomCapacity) {
+      const roomOption = property.roomCapacities.find((option) => option.capacity === deal.roomCapacity);
+      if (!roomOption || !canJoinSharingRoom(roomOption, deal.sharingType)) {
+        return res.status(409).json({ success: false, message: "That room no longer has a matching sharing spot available." });
+      }
+    } else if (property.propertyType === "PG" && deal.roomCapacity) {
       const roomOption = property.roomCapacities.find((option) => option.capacity === deal.roomCapacity);
       if (!roomOption || roomOption.availableRooms < deal.roomsRequested) {
         return res.status(409).json({ success: false, message: "That room capacity is no longer available. Ask the owner about another option." });
@@ -297,7 +305,42 @@ const confirmDeal = async (req, res) => {
 
     let pgRoomReserved = false;
     let pgInventorySoldOut = false;
-    if (property.propertyType === "PG" && deal.roomCapacity) {
+    if (property.propertyType === "PG" && deal.inventoryMode === "shared_slot" && deal.roomCapacity) {
+      const reservation = await Property.updateOne(
+        {
+          _id: property._id,
+          isAvailable: true,
+          ...sharingReservationAvailabilityFilter(deal.roomCapacity, deal.sharingType),
+        },
+        sharingReservationUpdate(deal.roomCapacity, deal.sharingType)
+      );
+      if (reservation.modifiedCount !== 1) {
+        return res.status(409).json({ success: false, message: "That sharing spot was just taken. Ask the owner about another room." });
+      }
+      pgRoomReserved = true;
+      const confirmation = await Deal.updateOne(
+        { _id: deal._id, status: "accepted", ownerAccepted: true },
+        { $set: { renterAccepted: true, status: "confirmed" } }
+      );
+      if (confirmation.modifiedCount !== 1) {
+        await Property.updateOne(
+          { _id: property._id, "roomCapacities.capacity": deal.roomCapacity },
+          sharingReservationRollbackUpdate(deal.roomCapacity, deal.sharingType)
+        );
+        return res.status(409).json({ success: false, message: "This offer has already been confirmed or changed." });
+      }
+      deal.renterAccepted = true;
+      deal.status = "confirmed";
+      const currentProperty = await Property.findById(property._id).select("roomCapacities");
+      const hasRoomsAvailable = currentProperty.roomCapacities.some((option) => option.availableRooms > 0);
+      if (!hasRoomsAvailable) {
+        pgInventorySoldOut = true;
+        await Property.updateOne(
+          { _id: property._id, isAvailable: true },
+          { $set: { isAvailable: false, bookingStatus: "booked" } }
+        );
+      }
+    } else if (property.propertyType === "PG" && deal.roomCapacity) {
       const reservation = await Property.updateOne(
         {
           _id: property._id,
@@ -429,7 +472,9 @@ const confirmDeal = async (req, res) => {
     return res.json({
       success: true,
       deal,
-      message: "Deal confirmed. The property is now unavailable.",
+      message: pgRoomReserved && !pgInventorySoldOut
+        ? "Deal confirmed. The selected sharing spot was reserved."
+        : "Deal confirmed. The property is now unavailable.",
       notificationWarning,
     });
   } catch {

@@ -64,7 +64,7 @@ export function DealRow({ order }) {
       <span>
         {nameOf(order.participant)} {order.participant?.isPhoneVerified && <VerifiedBadge />} ·
         {order.sharingType && ` ${({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[order.sharingType]} sharing`}
-        {order.roomCapacity && ` · ${order.roomsRequested} ${order.roomCapacity}-person room(s)`}
+        {order.roomCapacity && ` · ${order.inventoryMode === "shared_slot" ? `${order.roomCapacity}-person room` : `${order.roomsRequested} ${order.roomCapacity}-person room(s)`}`}
         {` · ${rent(order.offerAmount)}/mo`}
       </span>
       {order.moveInDate && <span>Move-in · {moveDate(order.moveInDate)}</span>}

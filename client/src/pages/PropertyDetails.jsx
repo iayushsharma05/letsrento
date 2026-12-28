@@ -128,12 +128,17 @@ const PropertyDetails = () => {
             {property.propertyType === "PG" && property.roomCapacities?.length > 0 && (
               <section className="property-detail-section" aria-label="PG room availability">
                 <h2>PG rooms and sharing rents</h2>
-                <p className="property-section-subtitle">Room counts update after a renter group confirms a deal</p>
+                <p className="property-section-subtitle">A room remains available until the selected sharing arrangement is full</p>
                 <div className="property-highlight-pills">
-                  {property.roomCapacities.map((room) => <span key={room.capacity}>{room.capacity}-person rooms · {room.availableRooms} of {room.totalRooms} available</span>)}
+                  {property.roomCapacities.map((room) => <span key={room.capacity}>
+                    {room.capacity}-person rooms · {room.availableRooms} of {room.totalRooms} not full
+                    {room.partialOccupancies?.map((partial) => (
+                      <span key={partial.sharing}> · {partial.occupants}/{({ single: 1, double: 2, triple: 3, quadruple: 4 })[partial.sharing]} {partial.sharing} sharing filled</span>
+                    ))}
+                  </span>)}
                   {property.sharingRates?.map((option) => (
                     <span key={option.sharing}>
-                      {({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")} / room / month
+                      {({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")} / person / month
                     </span>
                   ))}
                 </div>

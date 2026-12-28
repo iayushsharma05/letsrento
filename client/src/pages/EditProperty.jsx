@@ -135,12 +135,12 @@ const EditProperty = () => {
             </div>
             {form.propertyType === "PG" && <fieldset className="listing-choice-fieldset">
               <legend>Physical rooms and their capacity</legend>
-              <p className="small text-secondary">Confirmed renter groups reserve enough physical rooms for their selected sharing arrangement. Do not reduce a room count below confirmed bookings.</p>
+              <p className="small text-secondary">A physical room stays available until its selected sharing arrangement is full. Do not reduce a room count below booked or partially occupied rooms.</p>
               {form.roomCapacities.map((room) => <label key={room.capacity}>{room.capacity}-person room count<input type="number" min="0" step="1" value={room.totalRooms} onChange={(event) => setForm((current) => ({ ...current, roomCapacities: current.roomCapacities.map((item) => item.capacity === room.capacity ? { ...item, totalRooms: event.target.value } : item) }))} /></label>)}
-              <p className="small text-secondary mt-3 mb-2">Monthly rent per room, based on the number of people sharing.</p>
+              <p className="small text-secondary mt-3 mb-2">Monthly rent per renter, based on the number of people sharing.</p>
               {pgSharingTypes.map(({ value, label }) => {
                 const option = form.sharingRates.find((room) => room.sharing === value);
-                return <label key={value}>{label} rent / room / month (₹)<input type="number" min="1" step="1" value={option.rent} onChange={(event) => setForm((current) => ({ ...current, sharingRates: current.sharingRates.map((room) => room.sharing === value ? { ...room, rent: event.target.value } : room) }))} /></label>;
+                return <label key={value}>{label} rent / person / month (₹)<input type="number" min="1" step="1" value={option.rent} onChange={(event) => setForm((current) => ({ ...current, sharingRates: current.sharingRates.map((room) => room.sharing === value ? { ...room, rent: event.target.value } : room) }))} /></label>;
               })}
             </fieldset>}
             <div className="form-row">
