@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const Deal = require("../models/Deal");
 const Notification = require("../models/Notification");
 const Property = require("../models/Property");
-const { acceptOffer, cancelDeal } = require("../controllers/deal.controller");
+const { acceptOffer, confirmDeal, cancelDeal } = require("../controllers/deal.controller");
 const {
   addOfflinePgBooking,
   cancelOfflinePgBooking,
@@ -123,6 +123,7 @@ test("owner acceptance allocates one available bed and confirms the PG booking o
   assert.equal(room.sharingType, "double");
   assert.equal(room.capacity, 2);
   assert.equal(updateProperty.mock.calls[0].arguments[0].$expr.$let.vars.selectedRoom.$arrayElemAt[1], 0);
+  assert.equal(updateProperty.mock.calls[0].arguments[2].updatePipeline, true);
   assert.equal(updateDeal.mock.calls[0].arguments[0].status, "pending");
 
   const repeated = response();
@@ -133,6 +134,73 @@ test("owner acceptance allocates one available bed and confirms the PG booking o
   }, repeated);
   assert.equal(repeated.statusCode, 400);
   assert.equal(room.bookings.length, 1);
+});
+
+test("tenant confirmation migrates accepted dynamic PG offers to physical bed allocation", async (t) => {
+  const owner = new mongoose.Types.ObjectId();
+  const renter = new mongoose.Types.ObjectId();
+  const propertyId = new mongoose.Types.ObjectId();
+  const dealId = new mongoose.Types.ObjectId();
+  const room = {
+    roomNumber: "101",
+    capacity: 0,
+    manualBlocked: false,
+    blockedBeds: [],
+    bookings: [],
+  };
+  const property = {
+    _id: propertyId,
+    owner,
+    propertyType: "PG",
+    pgInventoryMode: "dynamic",
+    isAvailable: true,
+    roomTypes: [{ sharingType: "single", capacity: 1, rent: 14000, securityDeposit: 3000 }],
+    physicalRooms: [room],
+  };
+  const deal = {
+    _id: dealId,
+    property: propertyId,
+    renter,
+    status: "accepted",
+    ownerAccepted: true,
+    offerAmount: 14000,
+    securityDeposit: 3000,
+    sharingType: "single",
+    roomCapacity: 1,
+    inventoryMode: "shared_slot",
+  };
+
+  t.mock.method(mongoose, "startSession", () => ({
+    withTransaction: async (callback) => callback(),
+    endSession: async () => {},
+  }));
+  t.mock.method(Property, "findById", async () => property);
+  const updateProperty = t.mock.method(Property, "updateOne", async (_filter, update) => {
+    const booking = reservationFromPipeline(update);
+    room.roomTypeId = "single";
+    room.sharingType = "single";
+    room.capacity = 1;
+    room.bookings.push(booking);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(Deal, "findOne", async () => deal);
+  const updateDeal = t.mock.method(Deal, "updateOne", async (_filter, update) => {
+    Object.assign(deal, update.$set);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(Notification, "create", async () => ({}));
+
+  const res = response();
+  await confirmDeal({ auth: { userId: String(renter) }, params: { propertyId: String(propertyId) } }, res);
+
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.deal.status, "confirmed");
+  assert.equal(res.body.deal.roomNumber, "101");
+  assert.equal(res.body.deal.bedNumber, 1);
+  assert.equal(res.body.deal.bookingSource, "ONLINE");
+  assert.equal(room.bookings.length, 1);
+  assert.equal(updateProperty.mock.calls[0].arguments[2].session != null, true);
+  assert.equal(updateDeal.mock.calls[0].arguments[0].status, "accepted");
 });
 
 test("PG listing creation takes one total room count and initializes every room unassigned", async (t) => {
@@ -279,6 +347,7 @@ test("tenant cancellation releases the online bed and cancels the deal transacti
   assert.equal(res.body.success, true);
   assert.equal(res.body.deal.status, "cancelled");
   assert.equal(updateProperty.mock.calls[0].arguments[0].physicalRooms.$elemMatch.bookings.$elemMatch.bookingId, "booking-123");
+  assert.equal(updateProperty.mock.calls[0].arguments[2].updatePipeline, true);
   assert.equal(updateDeal.mock.calls[0].arguments[0].status, "confirmed");
   assert.equal(transactionCount, 1);
   assert.equal(ended, true);

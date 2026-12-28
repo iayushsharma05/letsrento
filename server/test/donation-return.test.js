@@ -38,13 +38,12 @@ function setup(t, existing = null) {
   };
 }
 
-test("checkout returns to the public chat with Cashfree's order placeholder intact", async (t) => {
+test("checkout returns to the clean payment route with Cashfree's order placeholder intact", async (t) => {
   const res = setup(t);
   await createDonationOrder(request, res);
   assert.equal(res.code, 200);
   const order = createOrder.mock.calls[0].arguments[0];
-  assert.equal(order.order_meta.return_url,
-    frontend + "/messages/chat?propertyId=home&participant=owner&cashfree_order_id={order_id}");
+  assert.equal(order.order_meta.return_url, frontend + "/payments?cashfree_order_id={order_id}");
 });
 
 test("legacy CLIENT_URL lists skip localhost even when it comes first", async (t) => {

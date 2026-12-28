@@ -5,7 +5,10 @@ import ProfilePhotoPreview from "../components/ProfilePhotoPreview";
 export const nameOf = (person) => [person?.firstName, person?.lastName].filter(Boolean).join(" ") || "LetsRento member";
 export const rent = (value) => "₹" + Number(value).toLocaleString("en-IN");
 export const moveDate = (value) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export const chatPath = (propertyId, participant) => "/messages/chat?" + new URLSearchParams({ propertyId, participant: participant || "" });
+export const chatPath = (propertyId, participant) => ({
+  pathname: "/messages/chat",
+  state: { propertyId, participant: participant || "" },
+});
 export const timeLabel = (value) => {
   if (!value) return "";
   const date = new Date(value);

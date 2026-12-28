@@ -10,12 +10,14 @@ const messageRoutes = require("./routes/message.routes");
 const dealRoutes = require("./routes/deal.routes");
 const notificationRoutes = require("./routes/notification.routes");
 const paymentRoutes = require("./routes/payment.routes");
+const { cashfreePaymentWebhook } = require("./controllers/payment.controller");
 const { pushConfigured } = require("./services/push.service");
 const { messageEncryptionConfigured } = require("./services/messageEncryption");
 
 const app = express();
 
 app.set("trust proxy", 1);
+app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "256kb" }), cashfreePaymentWebhook);
 app.use(express.json());
 app.use(cookieParser());
 

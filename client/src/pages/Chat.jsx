@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, cancelPgBooking, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessageImage, getMessages, getProperty, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
+import { acceptOffer, cancelPgBooking, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessageImage, getMessages, getProperty, rejectOffer, sendMessage } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 import { useLiveRefresh } from "../services/live";
@@ -10,14 +10,32 @@ import { useSeenMessages } from "./useSeenMessages";
 import VerifiedBadge from "../components/VerifiedBadge";
 
 function Chat() {
-  const { state } = useLocation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const state = location.state && typeof location.state === "object" ? location.state : {};
   const [params] = useSearchParams();
   const { user } = useAuth();
   const propertyId = state?.propertyId || params.get("propertyId");
   const participant = state?.participant || params.get("participant") || "";
+  const paymentOrderId = state?.cashfreeOrderId || params.get("cashfree_order_id") || params.get("order_id");
   if (!propertyId) return <Navigate to="/messages" replace />;
   const bookPg = Boolean(state?.bookPg || params.get("action") === "book");
-  return <Conversation key={[user.id, propertyId, participant].join("-")} user={user} propertyId={propertyId} participant={participant} bookPg={bookPg} />;
+  if (location.search) {
+    return <Navigate to="/messages/chat" replace state={{
+      propertyId,
+      participant,
+      ...(bookPg ? { bookPg: true } : {}),
+      ...(paymentOrderId ? { cashfreeOrderId: paymentOrderId } : {}),
+    }} />;
+  }
+  return <Conversation
+    key={[user.id, propertyId, participant].join("-")}
+    user={user}
+    propertyId={propertyId}
+    participant={participant}
+    bookPg={bookPg}
+    showDetails={Boolean(paymentOrderId)}
+  />;
 }
 
 const mergeMessages = (current, incoming) => {
@@ -100,14 +118,13 @@ function ChatImage({ propertyId, messageId, attachment }) {
   </div>;
 }
 
-function Conversation({ user, propertyId, participant, bookPg }) {
+function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [offerError, setOfferError] = useState("");
   const [chatError, setChatError] = useState("");
   const [conversations, setConversations] = useState([]);
-  const [expanded, setExpanded] = useState(() => window.innerWidth >= 900 || searchParams.has("cashfree_order_id") || bookPg);
+  const [expanded, setExpanded] = useState(() => window.innerWidth >= 900 || showDetails || bookPg);
   const [newBelow, setNewBelow] = useState(false);
   const scrollPane = useRef(null);
   const atBottom = useRef(true);
@@ -163,11 +180,7 @@ function Conversation({ user, propertyId, participant, bookPg }) {
 
     let active = true;
     setDonationStatusLoading(true);
-    const orderId = searchParams.get("cashfree_order_id") || searchParams.get("order_id");
-    const loadDonation = orderId
-      ? verifyDonationOrder(orderId)
-      : getDonationStatus(deal._id);
-    loadDonation
+    getDonationStatus(deal._id)
       .then((result) => {
         if (!active) return;
         setDonation(result.donation || null);
@@ -184,7 +197,7 @@ function Conversation({ user, propertyId, participant, bookPg }) {
       });
 
     return () => { active = false; };
-  }, [deal?._id, isDealConfirmed, searchParams]);
+  }, [deal?._id, isDealConfirmed]);
 
   useEffect(() => {
     if (!isDealConfirmed) {
@@ -227,8 +240,12 @@ function Conversation({ user, propertyId, participant, bookPg }) {
           navigate(chatPath(propertyId, relevant[0].participant._id), { replace: true });
         }
       }
-    }).catch(() => {
-      if (active) setChatError("Could not open this conversation.");
+    }).catch((error) => {
+      if (!active) return;
+      setChatError(error.response?.data?.message ||
+        (error.response
+          ? `Could not open this conversation (server returned ${error.response.status}).`
+          : "Could not connect to the server. Check your connection and try again."));
     });
     return () => { active = false; };
   }, [propertyId, participant, user.id, navigate, retry]);

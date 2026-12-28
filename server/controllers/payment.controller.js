@@ -1,4 +1,4 @@
-const { randomUUID } = require("crypto");
+const { createHmac, randomUUID, timingSafeEqual } = require("crypto");
 const mongoose = require("mongoose");
 const Deal = require("../models/Deal");
 const Donation = require("../models/Donation");
@@ -133,8 +133,7 @@ const createDonationOrder = async (req, res) => {
       }
     }
 
-    const participant = context.isOwner ? context.deal.renter : context.property.owner;
-    const returnUrl = `${returnOrigin}/messages/chat?propertyId=${encodeURIComponent(String(context.property._id))}&participant=${encodeURIComponent(String(participant))}&cashfree_order_id={order_id}`;
+    const returnUrl = `${returnOrigin}/payments?cashfree_order_id={order_id}`;
     const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ").slice(0, 100);
     const order = {
       order_id: cashfreeOrderId,
@@ -190,15 +189,33 @@ const verifyDonationOrder = async (req, res) => {
     if (!/^lr_[a-f0-9]{32}$/.test(orderId)) return res.status(400).json({ success: false, message: "Invalid donation order." });
     const donation = await Donation.findOne({ cashfreeOrderId: orderId, donor: req.auth.userId });
     if (!donation) return res.status(404).json({ success: false, message: "Donation order not found." });
-    return verifyStoredDonation(donation, res);
+    const returnContext = await loadDonationReturnContext(donation, req.auth.userId);
+    if (!returnContext) return res.status(403).json({ success: false, message: "You cannot access this donation." });
+    return verifyStoredDonation(donation, res, undefined, returnContext);
   } catch (error) {
     return cashfreeErrorResponse(res, error);
   }
 };
 
-const verifyStoredDonation = async (donation, res, resumeOrigin) => {
+const loadDonationReturnContext = async (donation, userId) => {
+  const [deal, property] = await Promise.all([
+    Deal.findById(donation.deal).select("renter property"),
+    Property.findById(donation.property).select("owner"),
+  ]);
+  if (!deal || !property || String(deal.property) !== String(property._id)) return null;
+  const isOwner = String(property.owner) === String(userId);
+  const isRenter = String(deal.renter) === String(userId);
+  if (!isOwner && !isRenter) return null;
+  return {
+    propertyId: String(property._id),
+    participantId: String(isOwner ? deal.renter : property.owner),
+  };
+};
+
+const verifyStoredDonation = async (donation, res, resumeOrigin, returnContext) => {
   try {
-    if (donation.status === "paid") return res.json({ success: true, donation: donationView(donation) });
+    const contextResponse = returnContext ? { returnContext } : {};
+    if (donation.status === "paid") return res.json({ success: true, donation: donationView(donation), ...contextResponse });
 
     const order = await getCashfreeOrder(donation.cashfreeOrderId);
     if (
@@ -227,11 +244,12 @@ const verifyStoredDonation = async (donation, res, resumeOrigin) => {
         return res.json({
           success: true,
           donation: donationView(paidDonation),
+          ...contextResponse,
           notificationWarning: notificationCreated ? undefined : "Donation received, but its notification could not be saved.",
         });
       }
       const latestDonation = await Donation.findById(donation._id);
-      return res.json({ success: true, donation: donationView(latestDonation) });
+      return res.json({ success: true, donation: donationView(latestDonation), ...contextResponse });
     }
 
     if (["EXPIRED", "TERMINATED"].includes(order.order_status)) {
@@ -239,7 +257,7 @@ const verifyStoredDonation = async (donation, res, resumeOrigin) => {
         { _id: donation._id, cashfreeOrderId: donation.cashfreeOrderId, status: "pending" },
         { $set: { status: "failed" } }
       );
-      return res.json({ success: true, donation: donationView(await Donation.findById(donation._id)) });
+      return res.json({ success: true, donation: donationView(await Donation.findById(donation._id)), ...contextResponse });
     }
     if (resumeOrigin) {
       // Cashfree keeps the original return URL for the lifetime of an order.
@@ -258,10 +276,80 @@ const verifyStoredDonation = async (donation, res, resumeOrigin) => {
         donation: donationView(donation),
       });
     }
-    return res.json({ success: true, donation: donationView(donation) });
+    return res.json({ success: true, donation: donationView(donation), ...contextResponse });
   } catch (error) {
     return cashfreeErrorResponse(res, error);
   }
 };
 
-module.exports = { getDonationStatus, createDonationOrder, verifyDonationOrder };
+const cashfreePaymentWebhook = async (req, res) => {
+  const timestamp = req.get("x-webhook-timestamp");
+  const signature = req.get("x-webhook-signature");
+  const secret = String(process.env.CASHFREE_SECRET_KEY || "").trim();
+  const rawBody = req.body;
+  if (!secret) return res.status(503).json({ success: false, message: "Cashfree webhook verification is not configured." });
+  if (typeof timestamp !== "string" || !/^\d{1,20}$/.test(timestamp) ||
+      typeof signature !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(signature) ||
+      !Buffer.isBuffer(rawBody)) {
+    return res.status(400).json({ success: false, message: "Invalid Cashfree webhook." });
+  }
+
+  const expected = createHmac("sha256", secret).update(timestamp).update(rawBody).digest();
+  const provided = Buffer.from(signature, "base64");
+  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    return res.status(401).json({ success: false, message: "Invalid Cashfree webhook signature." });
+  }
+
+  let event;
+  try {
+    event = JSON.parse(rawBody.toString("utf8"));
+  } catch {
+    return res.status(400).json({ success: false, message: "Invalid Cashfree webhook payload." });
+  }
+  if (event.type !== "PAYMENT_SUCCESS_WEBHOOK") return res.json({ success: true, received: true });
+
+  const orderDetails = event.data?.order;
+  const paymentDetails = event.data?.payment;
+  const orderId = orderDetails?.order_id;
+  if (typeof orderId !== "string" || !/^lr_[a-f0-9]{32}$/.test(orderId) ||
+      paymentDetails?.payment_status !== "SUCCESS") {
+    return res.status(400).json({ success: false, message: "Invalid payment webhook event." });
+  }
+
+  try {
+    const donation = await Donation.findOne({ cashfreeOrderId: orderId });
+    if (!donation || donation.status === "paid" || donation.status !== "pending") {
+      return res.json({ success: true, received: true });
+    }
+    if (Number(orderDetails.order_amount) !== donation.amount || orderDetails.order_currency !== "INR") {
+      console.error("Cashfree webhook order did not match its stored donation.");
+      return res.json({ success: true, received: true });
+    }
+
+    const verifiedOrder = await getCashfreeOrder(orderId);
+    if (verifiedOrder.order_id !== orderId || Number(verifiedOrder.order_amount) !== donation.amount ||
+        verifiedOrder.order_currency !== "INR" || verifiedOrder.order_status !== "PAID") {
+      return res.status(502).json({ success: false, message: "Cashfree has not confirmed this payment yet." });
+    }
+
+    const paidDonation = await Donation.findOneAndUpdate(
+      { _id: donation._id, cashfreeOrderId: orderId, status: "pending" },
+      { $set: { status: "paid", paidAt: new Date() } },
+      { returnDocument: "after" }
+    );
+    if (paidDonation) {
+      await notifyUser({
+        recipient: donation.donor,
+        actor: donation.donor,
+        property: donation.property,
+        type: "donation_received",
+        text: `Your ₹${donation.amount.toLocaleString("en-IN")} LetsRento donation was received.`,
+      });
+    }
+    return res.json({ success: true, received: true });
+  } catch (error) {
+    return cashfreeErrorResponse(res, error);
+  }
+};
+
+module.exports = { getDonationStatus, createDonationOrder, verifyDonationOrder, cashfreePaymentWebhook };

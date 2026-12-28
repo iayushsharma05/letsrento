@@ -37,6 +37,9 @@ function preview(message) {
 const conversation = async (req, res) => {
   try {
     const { userId } = req.auth;
+    if (!mongoose.isObjectIdOrHexString(req.params.propertyId)) {
+      return res.status(400).json({ success: false, message: "Invalid property." });
+    }
     const property = await Property.findById(req.params.propertyId)
       .select([
         "title owner images propertyType roomCapacities sharingRates roomOptions roomTypes pgInventoryMode",
@@ -46,14 +49,25 @@ const conversation = async (req, res) => {
       .lean();
     if (!property) return res.status(404).json({ success: false, message: "Property not found." });
     const isOwner = String(property.owner) === userId;
+    if (!isOwner && req.query.participant && String(req.query.participant) !== String(property.owner)) {
+      return res.status(403).json({ success: false, message: "You cannot access this conversation." });
+    }
     const other = isOwner ? req.query.participant : property.owner;
     if (other && !mongoose.isObjectIdOrHexString(other)) {
+      return res.status(400).json({ success: false, message: "Invalid participant." });
+    }
+    if (other && String(other) === userId) {
       return res.status(400).json({ success: false, message: "Invalid participant." });
     }
     const filter = {
       property: property._id,
       $or: [{ sender: other, recipient: userId }, { sender: userId, recipient: other }],
     };
+    const hasThread = isOwner && other ? await Message.exists(filter) : false;
+    const hasDeal = isOwner && other ? await Deal.exists({ property: property._id, renter: other }) : false;
+    if (isOwner && other && !hasThread && !hasDeal) {
+      return res.status(403).json({ success: false, message: "You can only access a conversation with a renter who contacted you or has a deal for this property." });
+    }
     const after = Date.parse(req.query.after);
     // A receipt can change a message sent before the last one in the thread.
     if (Number.isFinite(after)) filter.updatedAt = { $gte: new Date(after) };
@@ -62,8 +76,7 @@ const conversation = async (req, res) => {
         .select("text encryptedText property sender recipient createdAt updatedAt deliveredAt seenAt kind attachments.mimeType attachments.size")
         .sort({ createdAt: 1, _id: 1 }).lean()
       : [];
-    const canIdentify = other && !Number.isFinite(after) && (!isOwner || messages.length ||
-      await Deal.exists({ property: property._id, renter: other }));
+    const canIdentify = other && !Number.isFinite(after) && (!isOwner || hasThread || hasDeal);
     const participant = canIdentify
       ? await User.findById(other).select("firstName lastName profilePicture isPhoneVerified").lean()
       : undefined;
@@ -170,6 +183,21 @@ const readConversation = async (req, res) => {
     const { participant, messageIds } = req.body;
     const recipient = req.auth.userId;
     const property = req.params.propertyId;
+    const listing = await Property.findById(property).select("owner");
+    if (!listing) return res.status(404).json({ message: "Property not found." });
+    const isOwner = String(listing.owner) === recipient;
+    if (!isOwner && String(listing.owner) !== String(participant)) {
+      return res.status(403).json({ message: "You cannot access this conversation." });
+    }
+    const renter = isOwner ? participant : recipient;
+    const [hasThread, hasDeal] = await Promise.all([
+      Message.exists({
+        property,
+        $or: [{ sender: recipient, recipient: participant }, { sender: participant, recipient }],
+      }),
+      Deal.exists({ property, renter }),
+    ]);
+    if (!hasThread && !hasDeal) return res.status(403).json({ message: "You cannot access this conversation." });
     const now = new Date();
     const notifications = {
       recipient, actor: participant, property,
@@ -213,6 +241,9 @@ const sendMessage = async (req, res) => {
     return res.status(503).json({ success: false, message: "Chat encryption is unavailable. Please try again later." });
   }
   try {
+    if (!mongoose.isObjectIdOrHexString(req.params.propertyId)) {
+      return res.status(400).json({ success: false, message: "Invalid property." });
+    }
     const sender = req.auth.userId;
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     const images = Array.isArray(req.files) ? req.files : [];

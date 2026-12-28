@@ -12,7 +12,7 @@ const sendPushNotification = async ({ recipient, actor, property, type, title, b
   } else if (type === "property_booked" || type === "property_relisted") {
     url = `/properties/${encodeURIComponent(String(property))}`;
   } else {
-    url = `/messages/chat?propertyId=${encodeURIComponent(String(property))}&participant=${encodeURIComponent(String(actor))}`;
+    url = "/messages";
   }
 
   await Promise.all(subscriptions.map(async (subscription) => {

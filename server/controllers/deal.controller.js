@@ -218,6 +218,110 @@ const createOffer = async (req, res) => {
   }
 };
 
+const reservePhysicalPgBooking = async ({ property, deal, renter, expectedStatus }) => {
+  const roomTypeId = deal.roomTypeId || deal.sharingType;
+  const roomType = property.roomTypes?.find((option) => option.sharingType === roomTypeId);
+  if (!roomType || roomType.rent !== deal.offerAmount ||
+    roomType.securityDeposit !== Number(deal.securityDeposit || 0)) {
+    throw Object.assign(
+      new Error("The selected PG room type has changed. Refresh the offer and try again."),
+      { statusCode: 409 }
+    );
+  }
+
+  const bedSlots = availableBedSlots(property, roomTypeId);
+  if (!bedSlots.length) {
+    throw Object.assign(
+      new Error("The last bed for this sharing type was just booked. Refresh the listing."),
+      { statusCode: 409 }
+    );
+  }
+
+  const bookingId = new mongoose.Types.ObjectId().toString();
+  const confirmedAt = new Date();
+  const conflict = (message) => Object.assign(new Error(message), { statusCode: 409 });
+  let roomNumber = "";
+  let bedNumber = 0;
+  const session = await mongoose.startSession();
+  try {
+    for (const slot of bedSlots) {
+      try {
+        await session.withTransaction(async () => {
+          const reservation = await Property.updateOne(
+            {
+              _id: property._id,
+              isAvailable: true,
+              ...bookingCondition(slot.roomNumber, bookingId, roomTypeId, slot.bedNumber),
+            },
+            reserveBedUpdate(slot.roomNumber, {
+              bookingId,
+              bedNumber: slot.bedNumber,
+              sharingType: roomTypeId,
+              deal: deal._id,
+              renter,
+              source: "ONLINE",
+              createdAt: confirmedAt,
+              confirmedAt,
+            }),
+            { session, updatePipeline: true }
+          );
+          if (reservation.modifiedCount !== 1) throw conflict("That bed was just taken.");
+          const confirmation = await Deal.updateOne(
+            {
+              _id: deal._id,
+              property: property._id,
+              renter,
+              status: expectedStatus,
+              ...(expectedStatus === "accepted" ? { ownerAccepted: true } : {}),
+            },
+            {
+              $set: {
+                ownerAccepted: true,
+                renterAccepted: true,
+                status: "confirmed",
+                roomTypeId,
+                roomCapacity: roomType.capacity,
+                roomNumber: slot.roomNumber,
+                bedNumber: slot.bedNumber,
+                pgBookingId: bookingId,
+                bookingSource: "ONLINE",
+                confirmedAt,
+              },
+            },
+            { session }
+          );
+          if (confirmation.modifiedCount !== 1) throw conflict("This offer has already been accepted or changed.");
+        });
+        roomNumber = slot.roomNumber;
+        bedNumber = slot.bedNumber;
+        break;
+      } catch (error) {
+        if (error.statusCode === 409) continue;
+        throw error;
+      }
+    }
+    if (!roomNumber) {
+      throw conflict("The last bed for this sharing type was just booked. Refresh the listing.");
+    }
+  } finally {
+    await session.endSession();
+  }
+
+  Object.assign(deal, {
+    ownerAccepted: true,
+    renterAccepted: true,
+    status: "confirmed",
+    roomTypeId,
+    roomCapacity: roomType.capacity,
+    roomNumber,
+    bedNumber,
+    pgBookingId: bookingId,
+    bookingSource: "ONLINE",
+    confirmedAt,
+  });
+  return { roomNumber, bedNumber };
+};
+
 const acceptOffer = async (req, res) => {
   try {
     const owner = req.auth.userId;
@@ -241,78 +345,14 @@ const acceptOffer = async (req, res) => {
       return res.status(409).json({ success: false, message: "This property is no longer available." });
     }
     if (property.propertyType === "PG" && deal.inventoryMode === "physical_room") {
-      const roomType = property.roomTypes.find((option) => option.sharingType === deal.roomTypeId);
-      if (!roomType || roomType.rent !== deal.offerAmount || roomType.securityDeposit !== deal.securityDeposit) {
-        return res.status(409).json({ success: false, message: "The selected PG room type has changed. Ask the renter to refresh the offer." });
+      let booking;
+      try {
+        booking = await reservePhysicalPgBooking({ property, deal, renter, expectedStatus: "pending" });
+      } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
+        throw error;
       }
-      const bookingId = new mongoose.Types.ObjectId().toString();
-      const bedSlots = availableBedSlots(property, deal.roomTypeId);
-      let roomNumber = "";
-      let bedNumber = 0;
-      const confirmedAt = new Date();
-      const session = await mongoose.startSession();
-      const conflict = (message) => Object.assign(new Error(message), { statusCode: 409 });
-      for (const slot of bedSlots) {
-        try {
-          await session.withTransaction(async () => {
-            const reservation = await Property.updateOne(
-              {
-                _id: property._id,
-                isAvailable: true,
-                ...bookingCondition(slot.roomNumber, bookingId, deal.roomTypeId, slot.bedNumber),
-              },
-              reserveBedUpdate(slot.roomNumber, {
-                bookingId,
-                bedNumber: slot.bedNumber,
-                sharingType: deal.roomTypeId,
-                deal: deal._id,
-                renter,
-                source: "ONLINE",
-                createdAt: confirmedAt,
-                confirmedAt,
-              }),
-              { session }
-            );
-            if (reservation.modifiedCount !== 1) throw conflict("That bed was just taken.");
-            const confirmation = await Deal.updateOne(
-              { _id: deal._id, property: property._id, renter, status: "pending" },
-              {
-                $set: {
-                  ownerAccepted: true,
-                  renterAccepted: true,
-                  status: "confirmed",
-                  roomNumber: slot.roomNumber,
-                  bedNumber: slot.bedNumber,
-                  pgBookingId: bookingId,
-                  bookingSource: "ONLINE",
-                  confirmedAt,
-                },
-              },
-              { session }
-            );
-            if (confirmation.modifiedCount !== 1) throw conflict("This offer has already been accepted or changed.");
-          });
-          roomNumber = slot.roomNumber;
-          bedNumber = slot.bedNumber;
-          break;
-        } catch (error) {
-          if (error.statusCode === 409) continue;
-          await session.endSession();
-          throw error;
-        }
-      }
-      await session.endSession();
-      if (!roomNumber) {
-        return res.status(409).json({ success: false, message: "The last bed for this sharing type was just booked. Refresh the listing." });
-      }
-      deal.ownerAccepted = true;
-      deal.renterAccepted = true;
-      deal.status = "confirmed";
-      deal.roomNumber = roomNumber;
-      deal.bedNumber = bedNumber;
-      deal.pgBookingId = bookingId;
-      deal.bookingSource = "ONLINE";
-      deal.confirmedAt = confirmedAt;
+      const { roomNumber, bedNumber } = booking;
       let notificationWarning;
       try {
         const notificationCreated = await notifyUser({
@@ -375,7 +415,12 @@ const acceptOffer = async (req, res) => {
       message: "Offer accepted. The renter can now confirm the deal.",
       notificationWarning: notificationCreated ? undefined : "The offer was accepted, but its notification could not be created.",
     });
-  } catch {
+  } catch (error) {
+    console.error("PG offer acceptance failed:", {
+      name: error?.name || "Error",
+      message: error?.message || "Unknown error",
+      code: error?.code,
+    });
     return res.status(500).json({ success: false, message: "Could not accept this offer." });
   }
 };
@@ -438,7 +483,19 @@ const confirmDeal = async (req, res) => {
 
     let pgRoomReserved = false;
     let pgInventorySoldOut = false;
-    if (property.propertyType === "PG" && deal.inventoryMode === "shared_slot" && deal.roomCapacity) {
+    if (
+      property.propertyType === "PG"
+      && property.physicalRooms?.length
+      && (property.pgInventoryMode === "dynamic" || deal.inventoryMode === "physical_room")
+    ) {
+      try {
+        await reservePhysicalPgBooking({ property, deal, renter, expectedStatus: "accepted" });
+      } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
+        throw error;
+      }
+      pgRoomReserved = true;
+    } else if (property.propertyType === "PG" && deal.inventoryMode === "shared_slot" && deal.roomCapacity) {
       const reservation = await Property.updateOne(
         {
           _id: property._id,
@@ -610,7 +667,12 @@ const confirmDeal = async (req, res) => {
         : "Deal confirmed. The property is now unavailable.",
       notificationWarning,
     });
-  } catch {
+  } catch (error) {
+    console.error("Deal confirmation failed:", {
+      name: error?.name || "Error",
+      message: error?.message || "Unknown error",
+      code: error?.code,
+    });
     return res.status(500).json({ success: false, message: "Could not confirm this deal." });
   }
 };
@@ -642,7 +704,7 @@ const cancelDeal = async (req, res) => {
             },
           },
           cancelBedUpdate(deal.pgBookingId, cancelledAt, property.pgInventoryMode === "dynamic"),
-          { session }
+          { session, updatePipeline: true }
         );
         if (cancellation.modifiedCount !== 1) throw conflict("This PG booking is already cancelled or its bed allocation has changed.");
         const update = await Deal.updateOne(

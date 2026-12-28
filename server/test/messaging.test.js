@@ -127,10 +127,40 @@ test("inbox maps unread counts to the right conversation and tolerates removed l
   assert.equal(res.body.conversations[0].sentByMe, false);
   assert.equal(res.body.conversations[0].lastMessage, "Hello");
   const update = t.mock.method(Notification, "updateMany", async () => ({ modifiedCount: 3 }));
+  t.mock.method(Property, "findById", () => query({ owner: other }));
+  t.mock.method(Message, "exists", async () => true);
+  t.mock.method(Deal, "exists", async () => false);
   await readConversation(request(), response());
   assert.deepEqual(update.mock.calls[0].arguments[0], {
     recipient: String(me), actor: String(other), property: String(home), type: "message_received", readAt: { $exists: false },
   });
+});
+
+test("owners cannot read or acknowledge a conversation with an unrelated renter", async (t) => {
+  const req = request();
+  const outsider = new mongoose.Types.ObjectId();
+  req.auth.userId = String(me);
+  req.query.participant = String(outsider);
+  let listing = { _id: home, owner: me };
+  t.mock.method(Property, "findById", () => query(listing));
+  t.mock.method(Message, "exists", async () => false);
+  t.mock.method(Deal, "exists", async () => false);
+  const read = t.mock.method(Message, "find", () => query([]));
+  const chat = response();
+
+  await conversation(req, chat);
+
+  assert.equal(chat.code, 403);
+  assert.equal(read.mock.callCount(), 0);
+
+  const tampered = request();
+  tampered.body.participant = String(outsider);
+  listing = { _id: home, owner: other };
+  const update = t.mock.method(Message, "updateMany", async () => ({ modifiedCount: 1 }));
+  const receipt = response();
+  await readConversation(tampered, receipt);
+  assert.equal(receipt.code, 403);
+  assert.equal(update.mock.callCount(), 0);
 });
 
 test("PG conversation exposes sharing options and aggregate availability for booking", async (t) => {
@@ -204,7 +234,14 @@ test("seen receipts apply only to the displayed messages in the matching thread"
   req.body.messageIds = ids;
   const write = t.mock.method(Message, "updateMany", async () => ({ modifiedCount: 2 }));
   const read = t.mock.method(Notification, "updateMany", async () => ({ modifiedCount: 2 }));
-  await readConversation(req, response());
+  t.mock.method(Property, "findById", () => ({ select: async () => ({ owner: String(other) }) }));
+  const threadExists = t.mock.method(Message, "exists", async () => true);
+  const dealExists = t.mock.method(Deal, "exists", async () => false);
+  const res = response();
+  await readConversation(req, res);
+  assert.equal(res.code, 200);
+  assert.equal(threadExists.mock.callCount(), 1);
+  assert.equal(dealExists.mock.callCount(), 1);
   const [query, pipeline, options] = write.mock.calls[0].arguments;
   assert.deepEqual(query, {
     _id: { $in: ids }, sender: String(other), recipient: String(me), property: String(home), seenAt: { $exists: false },
@@ -261,7 +298,7 @@ test("message delivery wakes the recipient and sender independently of pending p
   assert.ok(!JSON.stringify(saved.mock.calls[0].arguments).includes(req.body.text));
   assert.equal(saved.mock.calls[0].arguments[0].messageId, messageId);
   assert.equal(JSON.parse(payload).messageId, String(messageId));
-  assert.equal(JSON.parse(payload).url, "/messages/chat?propertyId=" + home + "&participant=" + me);
+  assert.equal(JSON.parse(payload).url, "/messages");
   assert.equal(options.urgency, "high");
   finish();
   recipient.emit("close");
@@ -272,6 +309,8 @@ test("message delivery wakes the recipient and sender independently of pending p
   const tenant = { _id: me, firstName: "Tenant" };
   const row = new Message(stored).toObject();
   t.mock.method(Message, "find", () => query([row]));
+  t.mock.method(Message, "exists", async () => true);
+  t.mock.method(Deal, "exists", async () => false);
   t.mock.method(User, "findById", () => query(tenant));
   const incoming = request();
   incoming.auth.userId = String(other);

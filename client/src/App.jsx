@@ -20,14 +20,15 @@ import NotFound from "./pages/NotFound";
 import CompleteProfile from "./pages/CompleteProfile";
 import VerifyPhone from "./auth/pages/VerifyPhone";
 import Notifications from "./pages/Notifications";
+import PaymentReturn from "./pages/PaymentReturn";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
   const { user, isLoading } = useAuth();
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   if (isLoading) return <AppBootloader />;
   if (!user) {
-    const preserveDestination = pathname === "/messages/chat" || pathname === "/notifications";
-    return <Navigate to={preserveDestination ? `/login?redirect=${encodeURIComponent(pathname + search)}` : "/login"} replace />;
+    const preserveDestination = ["/messages/chat", "/notifications", "/payments"].includes(pathname);
+    return <Navigate to={preserveDestination ? `/login?redirect=${encodeURIComponent(pathname)}` : "/login"} replace />;
   }
   if (user.role !== "admin" && pathname !== "/complete-profile" && user.profileComplete !== true) {
     return <Navigate to="/complete-profile" replace />;
@@ -83,6 +84,7 @@ function AppRoutes() {
       <Route path="/messages/chat" element={<Chat />} />
       <Route path="/messages/:propertyId" element={<LegacyMessageRedirect />} />
       <Route path="/messages" element={<Inbox />} />
+      <Route path="/payments" element={<PaymentReturn />} />
       <Route path="/notifications" element={<Notifications />} />
     </Route>
     <Route path="*" element={<NotFound />} />
