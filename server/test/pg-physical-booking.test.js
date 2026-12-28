@@ -236,6 +236,48 @@ test("PG listing creation takes one total room count and initializes every room 
   assert.ok(property.physicalRooms.every((room) => room.capacity === 0 && !room.sharingType));
 });
 
+test("flat listing creation accepts Food available from a single multipart amenity field", async (t) => {
+  const owner = new mongoose.Types.ObjectId();
+  t.mock.method(require("../models/User"), "findById", async () => ({ activeRole: "owner", role: "owner" }));
+  const create = t.mock.method(Property, "create", async (property) => property);
+  const res = response();
+
+  await createProperty({
+    auth: { userId: String(owner) },
+    body: {
+      title: "Test flat",
+      propertyType: "Flat",
+      configuration: "1BHK",
+      city: "Mumbai",
+      address: "Test address",
+      rent: "15000",
+      bedrooms: "1",
+      bathrooms: "1",
+      description: "Test description",
+      amenities: "Food available",
+    },
+    files: {},
+  }, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.deepEqual(create.mock.calls[0].arguments[0].amenities, ["Food available"]);
+
+  const modelValidation = await new Property({
+    owner,
+    title: "Test flat",
+    propertyType: "Flat",
+    configuration: "1BHK",
+    city: "Mumbai",
+    address: "Test address",
+    rent: 15000,
+    bedrooms: 1,
+    bathrooms: 1,
+    description: "Test description",
+    amenities: ["Food available"],
+  }).validate();
+  assert.equal(modelValidation?.errors.amenities, undefined);
+});
+
 test("simultaneous single-sharing acceptances cannot allocate the same last room", async (t) => {
   const owner = new mongoose.Types.ObjectId();
   const renters = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];

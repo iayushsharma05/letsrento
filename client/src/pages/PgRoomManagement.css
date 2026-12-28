@@ -8,12 +8,20 @@
 .pg-rooms-title p { display: flex; align-items: center; gap: .4rem; margin: 0; color: var(--muted); font-size: .86rem; }
 .pg-rooms-header-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pg-rooms-intro { margin: 1rem 0; color: var(--muted); font-size: .9rem; }
-.pg-rooms-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .7rem; }
+.pg-rooms-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; }
 .pg-rooms-stat { display: flex; align-items: center; gap: .7rem; min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: .9rem; background: var(--card); }
 .pg-rooms-stat-icon { display: grid; width: 2.45rem; height: 2.45rem; flex: 0 0 2.45rem; place-items: center; border-radius: .75rem; color: var(--primary); background: var(--seafoam); font-size: 1.05rem; }
 .pg-rooms-stat-copy { display: grid; min-width: 0; gap: .1rem; }
 .pg-rooms-stat-copy small { color: var(--muted); font-size: .71rem; line-height: 1.25; }
 .pg-rooms-stat-copy strong { color: var(--ink); font-size: 1.25rem; line-height: 1; }
+.pg-rooms-capacity { margin-top: .75rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: .9rem; background: var(--card); }
+.pg-rooms-capacity-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; color: var(--ink); }
+.pg-rooms-capacity-heading > div { display: grid; gap: .15rem; }
+.pg-rooms-capacity-heading > div > span { color: var(--muted); font-size: .76rem; }
+.pg-rooms-capacity-heading strong { font-size: .95rem; }
+.pg-rooms-capacity-track { height: .6rem; margin-top: .75rem; overflow: hidden; border-radius: 2rem; background: var(--canvas); }
+.pg-rooms-capacity-track > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .2s ease; }
+.pg-rooms-capacity > p { margin: .55rem 0 0; color: var(--muted); font-size: .75rem; }
 .pg-rooms-occupancy { display: flex; flex-wrap: wrap; gap: .65rem 1.1rem; margin: .8rem 0 1rem; color: var(--muted); font-size: .79rem; }
 .pg-rooms-occupancy span { display: inline-flex; align-items: center; gap: .35rem; }
 .pg-rooms-occupancy i { color: var(--primary); }
@@ -32,6 +40,7 @@
 .pg-room-status.is-vacant { color: #176652; background: #d6f2e8; }
 .pg-room-status.is-partial { color: #8a5700; background: #fff1d6; }
 .pg-room-status.is-full { color: #91453e; background: #fde9e6; }
+.pg-room-status.is-unassigned { color: var(--muted); background: var(--canvas); }
 .pg-room-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; padding: .9rem 0; margin-top: .8rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .pg-room-facts > div { display: grid; min-width: 0; gap: .2rem; }
 .pg-room-facts span { color: var(--muted); font-size: .68rem; }

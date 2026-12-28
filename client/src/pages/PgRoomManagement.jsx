@@ -68,17 +68,38 @@ export default function PgRoomManagement() {
     return rooms.reduce((summary, room) => {
       const bookings = activeBookings(room);
       const openBeds = room.sharingType && !room.manualBlocked ? availableBeds(room).length : 0;
+      const occupiedBedNumbers = new Set(bookings.map((booking) => Number(booking.bedNumber)));
       summary.total += 1;
       summary.online += bookings.filter((booking) => booking.source === "ONLINE").length;
       summary.offline += bookings.filter((booking) => booking.source === "OFFLINE").length;
-      if (room.manualBlocked || (room.capacity > 0 && openBeds === 0)) summary.full += 1;
+      summary.totalBeds += room.sharingType ? room.capacity : 0;
+      summary.occupiedBeds += bookings.length;
+      summary.beds += openBeds;
+      summary.blockedBeds += room.manualBlocked
+        ? Math.max(0, room.capacity - bookings.length)
+        : (room.blockedBeds || []).filter((bed) => !occupiedBedNumbers.has(Number(bed))).length;
+      if (!room.sharingType) {
+        if (room.manualBlocked) summary.full += 1;
+        else summary.unassigned += 1;
+      } else if (room.manualBlocked || openBeds === 0) summary.full += 1;
       else if (!bookings.length) summary.vacant += 1;
       else summary.partial += 1;
-      summary.beds += openBeds;
-      summary.unassigned += !room.sharingType && !room.manualBlocked ? 1 : 0;
       return summary;
-    }, { total: 0, vacant: 0, partial: 0, full: 0, beds: 0, unassigned: 0, online: 0, offline: 0 });
+    }, {
+      total: 0,
+      vacant: 0,
+      partial: 0,
+      full: 0,
+      beds: 0,
+      totalBeds: 0,
+      occupiedBeds: 0,
+      blockedBeds: 0,
+      unassigned: 0,
+      online: 0,
+      offline: 0,
+    });
   }, [rooms]);
+  const occupancyPercent = stats.totalBeds ? Math.round((stats.occupiedBeds / stats.totalBeds) * 100) : 0;
 
   const runAction = async (key, action, fallback) => {
     setBusyAction(key);
@@ -189,16 +210,37 @@ export default function PgRoomManagement() {
         <section className="pg-rooms-stats" aria-label="Room summary">
           {[
             ["Total rooms", stats.total, "bi-door-closed"],
-            ["Vacant", stats.vacant, "bi-door-open"],
+            ["Vacant rooms", stats.vacant, "bi-door-open"],
+            ["Vacant beds", stats.beds, "bi-check2-circle"],
+            ["Occupied beds", stats.occupiedBeds, "bi-person-check"],
             ["Partially occupied", stats.partial, "bi-people"],
             ["Full or blocked", stats.full, "bi-lock"],
-            ["Available beds", stats.beds, "bi-check2-circle"],
+            ["Ready to assign", stats.unassigned, "bi-ui-checks"],
           ].map(([label, count, icon]) => (
             <article className="pg-rooms-stat" key={label}>
               <span className="pg-rooms-stat-icon"><i className={`bi ${icon}`} /></span>
               <span className="pg-rooms-stat-copy"><small>{label}</small><strong>{count}</strong></span>
             </article>
           ))}
+        </section>
+
+        <section className="pg-rooms-capacity" aria-label="Bed occupancy">
+          <div className="pg-rooms-capacity-heading">
+            <div><span>Assigned bed occupancy</span><strong>{stats.occupiedBeds} / {stats.totalBeds} beds</strong></div>
+            <strong>{occupancyPercent}%</strong>
+          </div>
+          <div
+            className="pg-rooms-capacity-track"
+            role="progressbar"
+            aria-label="Assigned bed occupancy"
+            aria-valuemin="0"
+            aria-valuemax={stats.totalBeds}
+            aria-valuenow={stats.occupiedBeds}
+            aria-valuetext={`${stats.occupiedBeds} of ${stats.totalBeds} assigned beds occupied`}
+          >
+            <span style={{ width: `${occupancyPercent}%` }} />
+          </div>
+          <p>{stats.beds} vacant beds · {stats.blockedBeds} blocked beds · unassigned rooms are shown separately</p>
         </section>
 
         <div className="pg-rooms-occupancy">
@@ -209,7 +251,7 @@ export default function PgRoomManagement() {
 
         {stats.unassigned > 0 && <div className="pg-rooms-note">
           <i className="bi bi-lightbulb" />
-          <p>Unassigned rooms do not have a fixed sharing type yet. Choose a type only when adding an offline occupant; online bookings assign it automatically.</p>
+          <p>You can add offline occupants before the first online booking. Choose a sharing type in any unassigned room’s form below; online bookings assign a type automatically.</p>
         </div>}
 
         <section className="pg-room-list" aria-label="Rooms">
@@ -220,7 +262,9 @@ export default function PgRoomManagement() {
             const openBeds = room.manualBlocked ? [] : availableBeds(room, capacity);
             const typeLabel = sharingTypes.find((type) => type.value === room.sharingType)?.label || "Unassigned";
             const status = room.manualBlocked ? "Blocked" : !room.sharingType ? "Unassigned" : openBeds.length === 0 ? "Full" : bookings.length ? "Partially occupied" : "Vacant";
-            const statusClass = room.manualBlocked || status === "Full" ? "is-full" : bookings.length ? "is-partial" : "is-vacant";
+            const statusClass = room.manualBlocked || status === "Full"
+              ? "is-full"
+              : status === "Unassigned" ? "is-unassigned" : bookings.length ? "is-partial" : "is-vacant";
             const roomBusy = busyAction === `${room.roomNumber}:room`;
             const bookingBusy = busyAction === `${room.roomNumber}:booking`;
 

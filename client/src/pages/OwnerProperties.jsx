@@ -75,7 +75,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [pgTotalRooms, setPgTotalRooms] = useState("");
   const [pgRoomTypes, setPgRoomTypes] = useState(emptyPgRoomTypes);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
-  const [createdPropertyId, setCreatedPropertyId] = useState("");
+  const [publishError, setPublishError] = useState("");
+  const [createdProperty, setCreatedProperty] = useState(null);
   const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
   const isOwnerMode = activeRole === "owner";
 
@@ -189,6 +190,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   };
 
   const toggleAmenity = (amenity) => {
+    setPublishError("");
     setSelectedAmenities((current) => current.includes(amenity)
       ? current.filter((item) => item !== amenity)
       : [...current, amenity]);
@@ -229,14 +231,23 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const submit = async (event) => {
     event.preventDefault();
     if (publishing || compressingImages) return;
-    if (!isOwnerMode) return toast.error("Switch to owner mode from your profile before posting.");
+    setPublishError("");
+    if (!isOwnerMode) {
+      const message = "Switch to owner mode from your profile before posting.";
+      setPublishError(message);
+      return toast.error(message);
+    }
     if (!files.length) {
       event.currentTarget.querySelector("#choose-property-photos")?.focus();
-      return toast.error("Add at least one property photo.");
+      const message = "Add at least one property photo before publishing.";
+      setPublishError(message);
+      return toast.error(message);
     }
     if (!hasLocation) {
       event.currentTarget.querySelector(".location-search input")?.focus();
-      return toast.error("Choose the property location using search, detect location, or the map.");
+      const message = "Choose the property location using search, detect location, or the map.";
+      setPublishError(message);
+      return toast.error(message);
     }
 
     try {
@@ -282,7 +293,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
         .forEach((amenity) => payload.append("amenities", amenity));
       files.forEach((file) => payload.append("images", file));
       const { property } = await createProperty(payload);
-      setCreatedPropertyId(property.propertyId || property._id);
+      setCreatedProperty(property);
+      setPublishError("");
       setFiles([]);
       setForm(emptyForm);
       setPgTotalRooms("");
@@ -292,14 +304,21 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       setSelectedAmenities([]);
       setLocationStatus("Search for the property address or detect its location.");
     } catch (error) {
-      toast.error(error.response?.data?.message || "Could not publish. Your photos are still selected. Please retry.", { id: "publish-property" });
+      const message = error.response?.data?.message || "Could not publish. Your photos are still selected. Please retry.";
+      setPublishError(message);
+      toast.error(message, { id: "publish-property" });
     } finally {
       setPublishing(false);
     }
   };
 
   const postForm = (
-    <form className="property-form post-property-form" onSubmit={submit}>
+    <form
+      className="property-form post-property-form"
+      onSubmit={submit}
+      onInvalidCapture={() => setPublishError("Complete the required property details before publishing.")}
+      onChangeCapture={() => setPublishError("")}
+    >
       <fieldset disabled={publishing}>
         <label>
           Property title
@@ -433,11 +452,13 @@ export const OwnerProperties = ({ mode = "listings" }) => {
             ))}
           </div>
           <small>Select all features available at this property.</small>
+          <small>Amenities are optional. Selecting Food available will not block publishing.</small>
         </fieldset>
       </fieldset>
       <button type="submit" className="signup-btn" disabled={publishing || compressingImages || !isOwnerMode}>
         <BusyLabel busy={publishing} label="Publishing property…">Publish property <i className="bi bi-arrow-right" /></BusyLabel>
       </button>
+      {publishError && <p className="alert alert-danger mt-3 mb-0" role="alert">{publishError}</p>}
     </form>
   );
 
@@ -469,17 +490,19 @@ export const OwnerProperties = ({ mode = "listings" }) => {
     </aside>
   );
 
-  if (mode === "post" && createdPropertyId) {
+  if (mode === "post" && createdProperty) {
     return (
       <main className="dashboard-page">
         <div className="container py-5">
           <section className="listing-published text-center mx-auto" role="status">
             <i className="bi bi-check-circle-fill" aria-hidden="true" />
             <h1>Property published</h1>
-            <p>Property ID <strong>{createdPropertyId}</strong></p>
+            <p>Property ID <strong>{createdProperty.propertyId || createdProperty._id}</strong></p>
+            {createdProperty.propertyType === "PG" && <p>You can assign sharing types and add offline occupants to rooms now, before the first online booking.</p>}
             <div className="d-flex flex-wrap justify-content-center gap-2">
-              <Link className="btn btn-primary" to="/seller/properties">View my listings</Link>
-              <button type="button" className="btn btn-outline-primary" onClick={() => setCreatedPropertyId("")}>Post another property</button>
+              {createdProperty.propertyType === "PG" && createdProperty._id && <Link className="btn btn-primary" to={`/seller/properties/${createdProperty._id}/rooms`}>Manage rooms &amp; offline bookings</Link>}
+              <Link className="btn btn-outline-primary" to="/seller/properties">View my listings</Link>
+              <button type="button" className="btn btn-outline-primary" onClick={() => setCreatedProperty(null)}>Post another property</button>
             </div>
           </section>
         </div>

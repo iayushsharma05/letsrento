@@ -35,6 +35,7 @@ function preview(message) {
 }
 
 const conversation = async (req, res) => {
+  let failureStage = "property lookup";
   try {
     const { userId } = req.auth;
     if (!mongoose.isObjectIdOrHexString(req.params.propertyId)) {
@@ -68,6 +69,7 @@ const conversation = async (req, res) => {
     if (isOwner && other && !hasThread && !hasDeal) {
       return res.status(403).json({ success: false, message: "You can only access a conversation with a renter who contacted you or has a deal for this property." });
     }
+    failureStage = "message lookup";
     const after = Date.parse(req.query.after);
     // A receipt can change a message sent before the last one in the thread.
     if (Number.isFinite(after)) filter.updatedAt = { $gte: new Date(after) };
@@ -76,6 +78,25 @@ const conversation = async (req, res) => {
         .select("text encryptedText property sender recipient createdAt updatedAt deliveredAt seenAt kind attachments.mimeType attachments.size")
         .sort({ createdAt: 1, _id: 1 }).lean()
       : [];
+    failureStage = "message decryption";
+    let unreadableCount = 0;
+    let firstDecryptionErrorName;
+    const publicMessages = messages.map((message) => {
+      try {
+        return publicMessage(message, readMessageText(message));
+      } catch (error) {
+        unreadableCount += 1;
+        firstDecryptionErrorName ||= error?.name || "Error";
+        return publicMessage(message, "Message unavailable");
+      }
+    });
+    if (unreadableCount) {
+      console.error("Chat messages could not be decrypted:", {
+        count: unreadableCount,
+        errorName: firstDecryptionErrorName,
+      });
+    }
+    failureStage = "participant lookup";
     const canIdentify = other && !Number.isFinite(after) && (!isOwner || hasThread || hasDeal);
     const participant = canIdentify
       ? await User.findById(other).select("firstName lastName profilePicture isPhoneVerified").lean()
@@ -99,9 +120,14 @@ const conversation = async (req, res) => {
           : undefined,
         pgInventoryMode: property.pgInventoryMode,
       },
-      participant, messages: messages.map((message) => publicMessage(message, readMessageText(message))),
+      participant, messages: publicMessages,
     });
-  } catch {
+  } catch (error) {
+    console.error("Conversation load failed:", {
+      stage: failureStage,
+      name: error?.name || "Error",
+      code: error?.code,
+    });
     res.status(500).json({ success: false, message: "Could not load this conversation." });
   }
 };

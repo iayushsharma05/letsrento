@@ -19,6 +19,7 @@ const { listMyOrders } = require("../controllers/deal.controller");
 const Deal = require("../models/Deal");
 const { streamUpdates, publishUpdate } = require("../services/live.service");
 const { sendPushNotification } = require("../services/push.service");
+const { encryptMessage } = require("../services/messageEncryption");
 
 const me = new mongoose.Types.ObjectId();
 const other = new mongoose.Types.ObjectId();
@@ -202,6 +203,40 @@ test("PG conversation exposes sharing options and aggregate availability for boo
     unassignedRooms: 1,
   });
   assert.equal("physicalRooms" in res.body.property, false);
+});
+
+test("one unreadable legacy message does not prevent opening the rest of a conversation", async (t) => {
+  const listing = { _id: home, owner: other, title: "Home" };
+  const unreadable = {
+    _id: new mongoose.Types.ObjectId(),
+    property: home,
+    sender: other,
+    recipient: me,
+    encryptedText: "invalid-ciphertext",
+    createdAt: new Date().toISOString(),
+    attachments: [],
+  };
+  const readable = {
+    _id: new mongoose.Types.ObjectId(),
+    property: home,
+    sender: other,
+    recipient: me,
+    createdAt: new Date().toISOString(),
+    attachments: [],
+  };
+  readable.encryptedText = encryptMessage(readable, "Readable message");
+  t.mock.method(Property, "findById", () => query(listing));
+  t.mock.method(Message, "find", () => query([unreadable, readable]));
+  t.mock.method(User, "findById", () => query({ _id: other, firstName: "Owner" }));
+  const errorLog = t.mock.method(console, "error", () => {});
+
+  const res = response();
+  await conversation(request(), res);
+
+  assert.equal(res.body.success, true);
+  assert.deepEqual(res.body.messages.map((message) => message.text), ["Message unavailable", "Readable message"]);
+  assert.equal(errorLog.mock.calls[0].arguments[0], "Chat messages could not be decrypted:");
+  assert.equal(errorLog.mock.calls[0].arguments[1].count, 1);
 });
 
 test("only pending deliveries to the authenticated recipient can update the sender's ticks", async (t) => {
