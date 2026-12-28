@@ -41,6 +41,10 @@
 .pg-room-status.is-partial { color: #8a5700; background: #fff1d6; }
 .pg-room-status.is-full { color: #91453e; background: #fde9e6; }
 .pg-room-status.is-unassigned { color: var(--muted); background: var(--canvas); }
+.pg-room-rename-trigger { margin-top: .5rem; padding: 0; border: 0; color: var(--primary); background: transparent; font-size: .75rem; font-weight: 700; }
+.pg-room-rename { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; margin-top: .6rem; }
+.pg-room-rename label { flex-basis: 100%; color: var(--muted); font-size: .7rem; font-weight: 700; }
+.pg-room-rename input { width: min(100%, 220px); min-height: 2rem; padding: .3rem .55rem; border: 1px solid var(--line); border-radius: .5rem; color: var(--ink); background: var(--card); font: inherit; font-size: .8rem; }
 .pg-room-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; padding: .9rem 0; margin-top: .8rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .pg-room-facts > div { display: grid; min-width: 0; gap: .2rem; }
 .pg-room-facts span { color: var(--muted); font-size: .68rem; }

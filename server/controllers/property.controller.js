@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const Deal = require("../models/Deal");
 const Message = require("../models/Message");
@@ -40,7 +41,7 @@ const clonePhysicalRooms = (rooms = []) => rooms.map((room) => {
   };
 });
 
-const replacePhysicalRooms = (property, rooms) => {
+const replacePhysicalRooms = (property, rooms, session) => {
   const revision = Number(property.inventoryRevision || 0);
   const summary = physicalInventorySummary(rooms);
   const available = summary.availableRooms > 0;
@@ -60,7 +61,7 @@ const replacePhysicalRooms = (property, rooms) => {
     },
     ...(available ? { $unset: { bookingStatus: "" } } : {}),
   };
-  return Property.updateOne(filter, update);
+  return Property.updateOne(filter, update, session ? { session } : {});
 };
 
 const userIdFromRequest = (req) => {
@@ -887,6 +888,59 @@ const setPgRoomBlocked = async (req, res) => {
   }
 };
 
+const renamePgRoom = async (req, res) => {
+  try {
+    const property = await getRoomManagerProperty(req, res);
+    if (!property) return;
+    const oldRoomNumber = typeof req.body?.roomNumber === "string" ? req.body.roomNumber : "";
+    const newRoomNumber = typeof req.body?.newRoomNumber === "string"
+      ? req.body.newRoomNumber.trim()
+      : "";
+    if (!newRoomNumber || newRoomNumber.length > 30) {
+      return res.status(400).json({ success: false, message: "Enter a room number between 1 and 30 characters." });
+    }
+    const room = property.physicalRooms.find((item) => item.roomNumber === oldRoomNumber);
+    if (!room) return res.status(404).json({ success: false, message: "Room not found." });
+    if (property.physicalRooms.some((item) =>
+      item !== room && item.roomNumber.trim().toLowerCase() === newRoomNumber.toLowerCase())) {
+      return res.status(409).json({ success: false, message: "That room number is already in use for this property." });
+    }
+    if (room.roomNumber === newRoomNumber) {
+      return res.json({ success: true, property: property.toObject(), message: "Room number is unchanged." });
+    }
+
+    const updatedRooms = clonePhysicalRooms(property.physicalRooms);
+    updatedRooms.find((item) => item.roomNumber === oldRoomNumber).roomNumber = newRoomNumber;
+    const session = await mongoose.startSession();
+    let result;
+    try {
+      await session.withTransaction(async () => {
+        result = await replacePhysicalRooms(property, updatedRooms, session);
+        if (result.modifiedCount !== 1) return;
+        await Deal.updateMany(
+          { property: property._id, roomNumber: oldRoomNumber, status: "confirmed" },
+          { $set: { roomNumber: newRoomNumber } },
+          { session }
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: "Room inventory changed. Refresh and try renaming it again." });
+    }
+    const updatedProperty = await Property.findById(property._id).lean();
+    return res.json({
+      success: true,
+      property: updatedProperty,
+      message: `Room ${oldRoomNumber} renamed to ${newRoomNumber}.`,
+    });
+  } catch (error) {
+    console.error("PG room rename failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not rename this room." });
+  }
+};
+
 const setPgBedBlocked = async (req, res) => {
   try {
     const property = await getRoomManagerProperty(req, res);
@@ -1021,6 +1075,7 @@ module.exports = {
   getPgRoomInventory,
   cancelOfflinePgBooking,
   setPgRoomBlocked,
+  renamePgRoom,
   setPgBedBlocked,
   markPropertyBookedOffline,
   myProperties,

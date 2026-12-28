@@ -157,7 +157,6 @@ const createOffer = async (req, res) => {
         }
         sharingType = roomType.sharingType;
         roomCapacity = roomType.capacity;
-        offerAmount = roomType.rent;
         securityDeposit = roomType.securityDeposit;
       } else if (property.roomCapacities?.length) {
         roomCapacity = Number(req.body.roomCapacity);
@@ -221,8 +220,7 @@ const createOffer = async (req, res) => {
 const reservePhysicalPgBooking = async ({ property, deal, renter, expectedStatus }) => {
   const roomTypeId = deal.roomTypeId || deal.sharingType;
   const roomType = property.roomTypes?.find((option) => option.sharingType === roomTypeId);
-  if (!roomType || roomType.rent !== deal.offerAmount ||
-    roomType.securityDeposit !== Number(deal.securityDeposit || 0)) {
+  if (!roomType || roomType.securityDeposit !== Number(deal.securityDeposit || 0)) {
     throw Object.assign(
       new Error("The selected PG room type has changed. Refresh the offer and try again."),
       { statusCode: 409 }

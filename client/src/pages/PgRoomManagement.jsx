@@ -7,6 +7,7 @@ import {
   addOfflinePgBooking,
   cancelOfflinePgBooking,
   getPgRoomInventory,
+  renamePgRoom,
   setPgBedBlocked,
   setPgRoomBlocked,
 } from "../services/propertyApi";
@@ -37,6 +38,8 @@ export default function PgRoomManagement() {
   const [loadError, setLoadError] = useState("");
   const [busyAction, setBusyAction] = useState("");
   const [sharingByRoom, setSharingByRoom] = useState({});
+  const [editingRoom, setEditingRoom] = useState("");
+  const [roomNameDraft, setRoomNameDraft] = useState("");
 
   const loadInventory = useCallback(async () => {
     setLoadError("");
@@ -139,6 +142,18 @@ export default function PgRoomManagement() {
       () => setPgRoomBlocked(propertyId, room.roomNumber, blocked),
       `Could not ${action.toLowerCase()} room ${room.roomNumber}. Refresh the inventory and try again.`
     );
+  };
+
+  const saveRoomName = async (event, room) => {
+    event.preventDefault();
+    const newRoomNumber = roomNameDraft.trim();
+    if (!newRoomNumber) return toast.error("Enter a room number.");
+    const saved = await runAction(
+      `${room.roomNumber}:rename`,
+      () => renamePgRoom(propertyId, room.roomNumber, newRoomNumber),
+      "Could not rename this room. Refresh the inventory and try again."
+    );
+    if (saved) setEditingRoom("");
   };
 
   const toggleBedBlock = async (room, bedNumber) => {
@@ -274,6 +289,32 @@ export default function PgRoomManagement() {
                   </div>
                   <span className={`pg-room-status ${statusClass}`}>{status}</span>
                 </header>
+
+                {editingRoom === room.roomNumber ? (
+                  <form className="pg-room-rename" onSubmit={(event) => saveRoomName(event, room)}>
+                    <label htmlFor={`room-number-${room.roomNumber}`}>New room number</label>
+                    <input
+                      id={`room-number-${room.roomNumber}`}
+                      value={roomNameDraft}
+                      maxLength={30}
+                      onChange={(event) => setRoomNameDraft(event.target.value)}
+                      required
+                    />
+                    <button className="btn btn-sm btn-primary" disabled={busyAction === `${room.roomNumber}:rename`}>
+                      <BusyLabel busy={busyAction === `${room.roomNumber}:rename`} label="Saving…">Save</BusyLabel>
+                    </button>
+                    <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setEditingRoom("")}>Cancel</button>
+                  </form>
+                ) : <button
+                  type="button"
+                  className="pg-room-rename-trigger"
+                  onClick={() => {
+                    setRoomNameDraft(room.roomNumber);
+                    setEditingRoom(room.roomNumber);
+                  }}
+                >
+                  <i className="bi bi-pencil me-1" /> Rename room
+                </button>}
 
                 <div className="pg-room-facts">
                   <div><span>Sharing</span><strong>{typeLabel}</strong></div>

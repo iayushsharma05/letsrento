@@ -14,6 +14,7 @@ const {
   getPgRoomInventory,
   cancelOfflinePgBooking,
   setPgRoomBlocked,
+  renamePgRoom,
   setPgBedBlocked,
   markPropertyBookedOffline,
   myProperties,
@@ -51,6 +52,7 @@ router.post("/:id/archive", authenticate, archiveProperty);
 router.post("/:id/repost", authenticate, repostProperty);
 router.post("/:id/offline-bookings", authenticate, addOfflinePgBooking);
 router.delete("/:id/offline-bookings/:bookingId", authenticate, cancelOfflinePgBooking);
+router.patch("/:id/rooms/rename", authenticate, renamePgRoom);
 router.patch("/:id/rooms/:roomNumber/blocked", authenticate, setPgRoomBlocked);
 router.patch("/:id/rooms/:roomNumber/beds/:bedNumber/blocked", authenticate, setPgBedBlocked);
 router.post("/:id/book-offline", authenticate, markPropertyBookedOffline);

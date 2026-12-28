@@ -9,6 +9,7 @@ const {
   addOfflinePgBooking,
   cancelOfflinePgBooking,
   getPgRoomInventory,
+  renamePgRoom,
   setPgRoomBlocked,
   setPgBedBlocked,
   createProperty,
@@ -80,7 +81,7 @@ test("owner acceptance allocates one available bed and confirms the PG booking o
     property: propertyId,
     renter,
     status: "pending",
-    offerAmount: 8000,
+    offerAmount: 7000,
     securityDeposit: 10000,
     sharingType: "double",
     roomTypeId: "double",
@@ -116,6 +117,7 @@ test("owner acceptance allocates one available bed and confirms the PG booking o
 
   assert.equal(res.body.success, true);
   assert.equal(res.body.deal.status, "confirmed");
+  assert.equal(res.body.deal.offerAmount, 7000);
   assert.equal(res.body.deal.bookingSource, "ONLINE");
   assert.equal(res.body.deal.roomNumber, "101");
   assert.equal(res.body.deal.bedNumber, 1);
@@ -530,4 +532,61 @@ test("owner can block and reopen vacant rooms and beds without changing online o
   assert.equal(onlineBedAttempt.statusCode, 409);
   assert.equal(property.physicalRooms[0].bookings[0].status, "active");
   assert.equal(updateProperty.mock.calls.length, 4);
+});
+
+test("owner can rename a room without reusing a room number or losing its bookings", async (t) => {
+  const owner = new mongoose.Types.ObjectId();
+  const propertyId = new mongoose.Types.ObjectId();
+  const onlineBooking = { bookingId: "online-1", source: "ONLINE", status: "active", bedNumber: 1 };
+  const property = {
+    _id: propertyId,
+    owner,
+    propertyType: "PG",
+    inventoryRevision: 4,
+    physicalRooms: [
+      { roomNumber: "101", roomTypeId: "double", sharingType: "double", capacity: 2, bookings: [onlineBooking], blockedBeds: [] },
+      { roomNumber: "102", roomTypeId: null, sharingType: null, capacity: 0, bookings: [], blockedBeds: [] },
+    ],
+    toObject() { return { ...this }; },
+  };
+  t.mock.method(require("../models/User"), "findById", () => ({
+    select: async () => ({ activeRole: "owner", role: "owner" }),
+  }));
+  t.mock.method(Property, "findById", () => ({
+    then(resolve, reject) { return Promise.resolve(property).then(resolve, reject); },
+    lean: async () => property,
+  }));
+  const updateProperty = t.mock.method(Property, "updateOne", async (_filter, update) => {
+    Object.assign(property, update.$set);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(mongoose, "startSession", () => ({
+    withTransaction: async (callback) => callback(),
+    endSession: async () => {},
+  }));
+  const updateDeals = t.mock.method(Deal, "updateMany", async () => ({ modifiedCount: 1 }));
+
+  const duplicate = response();
+  await renamePgRoom({
+    auth: { userId: String(owner) },
+    params: { id: String(propertyId) },
+    body: { roomNumber: "101", newRoomNumber: " 102 " },
+  }, duplicate);
+  assert.equal(duplicate.statusCode, 409);
+
+  const renamed = response();
+  await renamePgRoom({
+    auth: { userId: String(owner) },
+    params: { id: String(propertyId) },
+    body: { roomNumber: "101", newRoomNumber: " 101-A " },
+  }, renamed);
+  assert.equal(renamed.body.success, true);
+  assert.equal(property.physicalRooms[0].roomNumber, "101-A");
+  assert.deepEqual(property.physicalRooms[0].bookings, [onlineBooking]);
+  assert.equal(property.inventoryRevision, 5);
+  assert.equal(updateProperty.mock.callCount(), 1);
+  assert.deepEqual(updateDeals.mock.calls[0].arguments[0], {
+    property: propertyId, roomNumber: "101", status: "confirmed",
+  });
+  assert.deepEqual(updateDeals.mock.calls[0].arguments[1], { $set: { roomNumber: "101-A" } });
 });

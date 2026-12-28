@@ -65,6 +65,24 @@ const canJoinSharingOption = (room, sharing) => {
   return Number(room.emptyRooms ?? room.availableRooms) > 0;
 };
 
+const roomTypeAvailability = (roomTypes, physicalRooms) => roomTypes.map((roomType) => {
+  const unassignedRooms = physicalRooms.filter((room) => !room.sharingType && !room.manualBlocked);
+  const assignedRooms = physicalRooms.filter((room) =>
+    (room.roomTypeId || room.sharingType) === roomType.sharingType);
+  const assignedBeds = assignedRooms.reduce((total, room) => {
+    const activeBookings = (room.bookings || []).filter((booking) => booking.status === "active");
+    const occupiedBeds = new Set(activeBookings.map((booking) => Number(booking.bedNumber)));
+    const blockedBeds = (room.blockedBeds || []).filter((bed) => !occupiedBeds.has(Number(bed))).length;
+    return total + (room.manualBlocked
+      ? 0
+      : Math.max(0, Number(room.capacity) - activeBookings.length - blockedBeds));
+  }, 0);
+  return {
+    ...roomType,
+    availableBeds: roomType.availableBeds ?? assignedBeds + unassignedRooms.length * Number(roomType.capacity),
+  };
+});
+
 function dayLabel(date) {
   const today = new Date();
   if (date.toDateString() === today.toDateString()) return "Today";
@@ -240,13 +258,33 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
     let active = true;
     setChatError("");
     getMessages(propertyId, participant).then(async (result) => {
-      if (!result.property.propertyType) {
+      const needsPropertyFallback = !result.property.propertyType ||
+        (result.property.propertyType === "PG" && (
+          !result.property.roomTypes?.length
+          || result.property.roomTypes.some((roomType) =>
+            roomType.availableBeds === undefined
+            || roomType.availableBeds === null
+            || !Number.isFinite(Number(roomType.availableBeds)))
+        ));
+      if (needsPropertyFallback) {
         try {
           const { property: listing } = await getProperty(propertyId);
+          const roomTypes = result.property.roomTypes?.length ? result.property.roomTypes : listing.roomTypes;
+          let fallbackRoomTypes = roomTypes?.map((roomType) => {
+            const listingType = listing.roomTypes?.find((option) => option.sharingType === roomType.sharingType);
+            return {
+              ...listingType,
+              ...roomType,
+              availableBeds: roomType.availableBeds ?? listingType?.availableBeds,
+            };
+          });
+          if (fallbackRoomTypes?.length && listing.physicalRooms?.length) {
+            fallbackRoomTypes = roomTypeAvailability(fallbackRoomTypes, listing.physicalRooms);
+          }
           result.property = {
             ...result.property,
             propertyType: listing.propertyType,
-            roomTypes: result.property.roomTypes?.length ? result.property.roomTypes : listing.roomTypes,
+            roomTypes: fallbackRoomTypes,
             roomCapacities: result.property.roomCapacities?.length ? result.property.roomCapacities : listing.roomCapacities,
             sharingRates: result.property.sharingRates?.length ? result.property.sharingRates : listing.sharingRates,
             roomOptions: result.property.roomOptions?.length ? result.property.roomOptions : listing.roomOptions,
@@ -415,15 +453,20 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
     setSending(true);
     const draft = text.trim();
     const draftImages = imageFiles;
-    const payload = new FormData();
-    payload.append("text", draft);
-    payload.append("recipient", otherId);
-    draftImages.forEach((file) => payload.append("images", file));
+    let payload;
+    if (draftImages.length) {
+      payload = new FormData();
+      payload.append("text", draft);
+      payload.append("recipient", otherId);
+      draftImages.forEach((file) => payload.append("images", file));
+    }
     setText("");
     setImageFiles([]);
     compose.current?.focus();
     try {
-      const result = await sendMessage(propertyId, payload);
+      const result = await sendMessage(propertyId, draftImages.length
+        ? payload
+        : { text: draft, recipient: otherId });
       setData((current) => ({ ...current, messages: mergeMessages(current.messages, [result.message]) }));
       if (result.notificationWarning) toast.error(result.notificationWarning);
     } catch (error) {
@@ -781,7 +824,8 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
                 </div>}
                 <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-amount">{isPgProperty ? "Monthly rent for this renter (₹)" : "Monthly rent offer (₹)"}</label>
-                  <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} readOnly={Boolean(data.property.roomTypes?.length)} required />
+                  <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} required />
+                  <small className="text-secondary">You can propose a different rent; the owner will review your offer.</small>
                 </div>
                 <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-move-in">Preferred move-in date</label>
