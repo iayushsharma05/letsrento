@@ -105,3 +105,11 @@ Run the offline tests from the repository root with `node --test server/test/*.t
 - Test property image uploads, messaging, deals, payments, and notifications with separate accounts.
 
 Do not use production OTP bypasses or claim provider delivery was tested without sending a real authorized message.
+
+## AI location intelligence
+
+The location feature uses MongoDB GeoJSON coordinates and a `2dsphere` index. Tenant preferences are private and owned by the authenticated tenant. Owners can set property location sharing to `exact`, `approximate`, or `hidden`; public property APIs sanitize approximate and hidden locations.
+
+Set `GOOGLE_MAPS_SERVER_API_KEY` in `server/.env` and enable Places API and (when route calculations are enabled) Routes API for that server key. Restrict it to server IP addresses or the backend host. Set `GOOGLE_MAPS_BROWSER_API_KEY` for a future browser Maps SDK integration and restrict it to the frontend HTTP referrers; never reuse the server key in Vite variables or React code.
+
+Optional `AI_API_URL` and `AI_API_KEY` settings can enable provider text summarization, but the backend always calculates distances, scores, costs and availability deterministically. AI output must not be sent to database queries or treated as factual place data. Google place data is returned live and unavailable values remain unknown rather than invented.

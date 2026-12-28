@@ -96,6 +96,13 @@ const propertySchema = new mongoose.Schema({
     type: { type: String, enum: ["Point"], default: "Point" },
     coordinates: { type: [Number], default: undefined },
   },
+  formattedAddress: { type: String, trim: true, maxlength: 1000, default: "" },
+  googlePlaceId: { type: String, trim: true, maxlength: 255, default: "" },
+  locationSharing: {
+    type: String,
+    enum: ["exact", "approximate", "hidden"],
+    default: "approximate",
+  },
   isAvailable: { type: Boolean, default: true },
   bookingStatus: { type: String, enum: ["booked", "booked_offline"] },
   propertyType: { type: String, enum: ["Home","PG","Flat","Independent House","Apartment","Hostel","Private Room","Shared Room","Studio Apartment","Villa"], default: "Flat" },

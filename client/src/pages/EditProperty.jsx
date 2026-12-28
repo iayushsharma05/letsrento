@@ -57,6 +57,11 @@ const EditProperty = () => {
           description: property.description || "",
           furnishing: property.furnishing || "Unfurnished",
           amenities: property.amenities || [],
+          latitude: property.location?.coordinates?.[1] != null ? String(property.location.coordinates[1]) : "",
+          longitude: property.location?.coordinates?.[0] != null ? String(property.location.coordinates[0]) : "",
+          formattedAddress: property.formattedAddress || property.address || "",
+          googlePlaceId: property.googlePlaceId || "",
+          locationSharing: property.locationSharing || "approximate",
           roomCapacities: emptyPgCapacities.map((room) => {
             const existing = property.roomCapacities?.find((item) => item.capacity === room.capacity);
             return existing ? { ...room, totalRooms: String(existing.totalRooms) } : room;
@@ -224,6 +229,23 @@ const EditProperty = () => {
               <label>City<input required name="city" value={form.city} onChange={updateField} /></label>
               <label>Property address<input required name="address" value={form.address} onChange={updateField} /></label>
             </div>
+            <fieldset className="listing-choice-fieldset">
+              <legend>Exact property location</legend>
+              <div className="form-row">
+                <label>Latitude<input type="number" min="-90" max="90" step="any" name="latitude" value={form.latitude} onChange={updateField} /></label>
+                <label>Longitude<input type="number" min="-180" max="180" step="any" name="longitude" value={form.longitude} onChange={updateField} /></label>
+              </div>
+              <label>Google formatted address<input name="formattedAddress" value={form.formattedAddress} onChange={updateField} /></label>
+              <label>Google Place ID<input name="googlePlaceId" value={form.googlePlaceId} onChange={updateField} /></label>
+              <label>Location sharing
+                <select name="locationSharing" value={form.locationSharing} onChange={updateField}>
+                  <option value="exact">Share exact location</option>
+                  <option value="approximate">Share approximate location</option>
+                  <option value="hidden">Hide exact location</option>
+                </select>
+              </label>
+              <p className="small text-secondary">Approximate and hidden locations are sanitized in public property responses.</p>
+            </fieldset>
             <div className="form-row">
               {form.propertyType !== "PG" && <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={updateField} /></label>}
               <label>Security deposit<input min="0" type="number" name="securityDeposit" value={form.securityDeposit} onChange={updateField} /></label>

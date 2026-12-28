@@ -59,7 +59,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const { user } = useAuth();
   const [properties, setProperties] = useState([]);
   const [files, setFiles] = useState([]);
-  const [location, setLocation] = useState({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
+  const [location, setLocation] = useState({ latitude: "", longitude: "", locality: "", pinCode: "", label: "", formattedAddress: "", googlePlaceId: "", locationSharing: "approximate" });
   const [locationQuery, setLocationQuery] = useState("");
   const [locationResults, setLocationResults] = useState([]);
   const [searchingLocation, setSearchingLocation] = useState(false);
@@ -120,6 +120,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       locality,
       pinCode: address.postcode || "",
       label: result.label || "Selected map pin",
+      formattedAddress: result.label || "",
+      googlePlaceId: result.placeId || "",
+      locationSharing: location.locationSharing,
     });
     setLocationQuery(result.label || "");
     setForm((current) => ({
@@ -305,6 +308,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       payload.append("longitude", location.longitude);
       if (location.locality) payload.append("locality", location.locality);
       if (location.pinCode) payload.append("pinCode", location.pinCode);
+      payload.append("formattedAddress", location.formattedAddress || location.label || form.address);
+      if (location.googlePlaceId) payload.append("googlePlaceId", location.googlePlaceId);
+      payload.append("locationSharing", location.locationSharing);
       selectedAmenities
         .filter((amenity) => amenity !== "Swimming pool"
           && (form.propertyType !== "PG" || !["Furnished", "Semi-furnished"].includes(amenity)))
@@ -317,7 +323,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       setForm(emptyForm);
       setPgTotalRooms("");
       setPgRoomTypes(emptyPgRoomTypes);
-      setLocation({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
+      setLocation({ latitude: "", longitude: "", locality: "", pinCode: "", label: "", formattedAddress: "", googlePlaceId: "", locationSharing: "approximate" });
       setLocationQuery("");
       setSelectedAmenities([]);
       setLocationStatus("Search for the property address or detect its location.");
@@ -440,6 +446,14 @@ export const OwnerProperties = ({ mode = "listings" }) => {
             <i className="bi bi-geo-alt me-1" />{locationStatus}
           </p>
           {location.label && <p className="selected-location"><i className="bi bi-check-circle-fill me-1" />Selected property pin: {location.label}</p>}
+          <label className="mt-2">
+            Location sharing
+            <select value={location.locationSharing} onChange={(event) => setLocation((current) => ({ ...current, locationSharing: event.target.value }))}>
+              <option value="exact">Share exact location with tenants</option>
+              <option value="approximate">Share only an approximate location</option>
+              <option value="hidden">Hide exact address and coordinates</option>
+            </select>
+          </label>
           <Suspense fallback={<div className="property-map-frame map-empty ui-skeleton" aria-label="Loading map" />}>
             <PropertyMap
               latitude={location.latitude}

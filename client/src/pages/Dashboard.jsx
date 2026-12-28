@@ -50,6 +50,7 @@ function Dashboard({ role }) {
       <header className="lr-heading">
         <div><span className="lr-kicker">{owner ? "Owner" : "Tenant"} dashboard</span>
           <h1>Hi, {user?.firstName || "there"} {user?.isPhoneVerified && <VerifiedBadge />}</h1></div>
+        {!owner && <Link className="lr-action" to="/buyer/location-intelligence"><i className="bi bi-stars" /> Location match</Link>}
         <Link className="lr-action lr-primary" to={owner ? "/seller/new-property" : "/properties"}>
           <i className={"bi " + (owner ? "bi-plus-lg" : "bi-search")} />{owner ? "Add listing" : "Find homes"}
         </Link>

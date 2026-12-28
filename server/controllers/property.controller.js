@@ -30,6 +30,28 @@ const publicLocationText = (property) => {
   return locality || city || "Location";
 };
 
+const sanitizePublicLocation = (property) => {
+  const sharing = property.locationSharing || "approximate";
+  if (sharing === "hidden") {
+    delete property.location;
+    property.address = publicLocationText(property);
+    delete property.formattedAddress;
+    delete property.googlePlaceId;
+  } else if (sharing === "approximate" && Array.isArray(property.location?.coordinates)) {
+    const [longitude, latitude] = property.location.coordinates;
+    if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
+      property.location = {
+        type: "Point",
+        coordinates: [Number(longitude.toFixed(2)), Number(latitude.toFixed(2))],
+      };
+    }
+    property.address = publicLocationText(property);
+    delete property.formattedAddress;
+    delete property.googlePlaceId;
+  }
+  return property;
+};
+
 const clonePhysicalRooms = (rooms = []) => rooms.map((room) => {
   const value = typeof room.toObject === "function" ? room.toObject() : room;
   return {
@@ -265,6 +287,7 @@ const listProperties = async (req, res) => {
       }
       safeProperty.address = publicLocationText(safeProperty);
       delete safeProperty.pinCode;
+      sanitizePublicLocation(safeProperty);
       return safeProperty;
     });
     res.json({ success: true, properties: pageProperties, hasMore: start + limit < properties.length });
@@ -286,6 +309,7 @@ const getProperty = async (req, res) => {
     delete safeProperty.physicalRooms;
   }
   if (!ownerCanView) delete safeProperty.pinCode;
+  if (!ownerCanView) sanitizePublicLocation(safeProperty);
   res.json({ success: true, property: safeProperty });
 };
 const createProperty = async (req, res) => {
@@ -314,6 +338,11 @@ const createProperty = async (req, res) => {
     const location = coordinatesValid ? { type: "Point", coordinates: [longitude, latitude] } : undefined;
     const propertyFields = { ...req.body };
     delete propertyFields.propertyId;
+    if (propertyFields.locationSharing && !["exact", "approximate", "hidden"].includes(propertyFields.locationSharing)) {
+      return res.status(400).json({ success: false, message: "Choose a valid property location sharing setting." });
+    }
+    if (propertyFields.formattedAddress != null) propertyFields.formattedAddress = String(propertyFields.formattedAddress).trim().slice(0, 1000);
+    if (propertyFields.googlePlaceId != null) propertyFields.googlePlaceId = String(propertyFields.googlePlaceId).trim().slice(0, 255);
     if (propertyFields.propertyType === "PG") {
       try {
         if (propertyFields.pgTotalRooms != null) {
@@ -393,6 +422,7 @@ const updateProperty = async (req, res) => {
       "title", "propertyType", "configuration", "city", "address", "rent",
       "bedrooms", "bathrooms", "description", "securityDeposit", "availableFrom",
       "locality", "pinCode", "furnishing", "maintenanceCharges",
+      "formattedAddress", "googlePlaceId", "locationSharing",
     ];
     const updates = {};
     let changesPgInventory = false;
@@ -401,6 +431,9 @@ const updateProperty = async (req, res) => {
         updates[field] = field === "availableFrom" && !req.body[field] ? null : req.body[field];
       }
     });
+    if (updates.locationSharing && !["exact", "approximate", "hidden"].includes(updates.locationSharing)) {
+      return res.status(400).json({ success: false, message: "Choose a valid property location sharing setting." });
+    }
     const targetPropertyType = updates.propertyType || property.propertyType;
     if (targetPropertyType === "PG" && Object.prototype.hasOwnProperty.call(req.body, "pgTotalRooms")) {
       try {
@@ -1065,6 +1098,8 @@ const myProperties = async (req, res) => {
   catch (error) { res.status(401).json({ success: false, message: "Authentication is required." }); }
 };
 module.exports = {
+  publicLocationText,
+  sanitizePublicLocation,
   listProperties,
   getProperty,
   createProperty,

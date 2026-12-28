@@ -21,6 +21,7 @@ import CompleteProfile from "./pages/CompleteProfile";
 import VerifyPhone from "./auth/pages/VerifyPhone";
 import Notifications from "./pages/Notifications";
 import PaymentReturn from "./pages/PaymentReturn";
+import LocationIntelligence from "./pages/LocationIntelligence";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
   const { user, isLoading } = useAuth();
@@ -75,6 +76,7 @@ function AppRoutes() {
     <Route path="/properties/:propertyId" element={<><MainLayout /><PropertyDetails /></>} />
     <Route element={<ProtectedRoute needsRole><MainLayout /></ProtectedRoute>}>
       <Route path="/buyer" element={<RoleRoute role="tenant"><Dashboard role="buyer" /></RoleRoute>} />
+      <Route path="/buyer/location-intelligence" element={<RoleRoute role="tenant"><LocationIntelligence /></RoleRoute>} />
       <Route path="/seller" element={<RoleRoute role="owner"><Dashboard role="seller" /></RoleRoute>} />
       <Route path="/profile" element={<Profile />} />
       <Route path="/seller/properties" element={<OwnerProperties />} />
