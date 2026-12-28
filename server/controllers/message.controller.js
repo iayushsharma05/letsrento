@@ -267,6 +267,7 @@ const sendMessage = async (req, res) => {
   if (!messageEncryptionConfigured()) {
     return res.status(503).json({ success: false, message: "Chat encryption is unavailable. Please try again later." });
   }
+  let failureStage = "request validation";
   try {
     if (!mongoose.isObjectIdOrHexString(req.params.propertyId)) {
       return res.status(400).json({ success: false, message: "Invalid property." });
@@ -284,9 +285,7 @@ const sendMessage = async (req, res) => {
     ))) {
       return res.status(400).json({ success: false, message: "Attach up to four valid JPEG, PNG, or WebP images (3 MB maximum each)." });
     }
-    if (images.length && !chatImageStorage.configured()) {
-      return res.status(503).json({ success: false, message: "Chat image storage is unavailable. Please try again later." });
-    }
+    failureStage = "property lookup";
     const property = await Property.findById(req.params.propertyId).select("owner");
     if (!property) return res.status(404).json({ success: false, message: "Property not found." });
     const recipient = property.owner.toString() === sender ? req.body.recipient : property.owner;
@@ -311,14 +310,26 @@ const sendMessage = async (req, res) => {
       const attachments = [];
       for (const [index, file] of images.entries()) {
         const encryptedData = encryptMessageImage(fields, file.buffer);
-        const publicId = await chatImageStorage.uploadEncrypted(fields._id, index, encryptedData);
-        uploadedPublicIds.push(publicId);
+        let publicId;
+        if (chatImageStorage.configured()) {
+          try {
+            publicId = await chatImageStorage.uploadEncrypted(fields._id, index, encryptedData);
+            uploadedPublicIds.push(publicId);
+          } catch (error) {
+            console.error("Chat image upload failed; using encrypted database storage:", {
+              name: error?.name || "Error",
+              code: error?.code,
+              httpCode: error?.http_code,
+            });
+          }
+        }
         attachments.push({
-          cloudinaryPublicId: publicId,
+          ...(publicId ? { cloudinaryPublicId: publicId } : { encryptedData }),
           mimeType: file.mimetype,
           size: file.size,
         });
       }
+      failureStage = "message persistence";
       message = await Message.create({
         ...fields,
         encryptedText: encryptMessage(fields, text),
@@ -334,21 +345,38 @@ const sendMessage = async (req, res) => {
       });
       throw error;
     }
-    publishUpdate(sender, "sent");
-    const notificationCreated = await notifyUser({
-      recipient,
-      actor: sender,
-      property: property._id,
-      messageId: message._id,
-      type: "message_received",
-      text: "You received a new message.",
-    });
+    try {
+      publishUpdate(sender, "sent");
+    } catch (error) {
+      console.error("Sent message update could not be published:", error?.name || "Error");
+    }
+    let notificationCreated = false;
+    try {
+      notificationCreated = await notifyUser({
+        recipient,
+        actor: sender,
+        property: property._id,
+        messageId: message._id,
+        type: "message_received",
+        text: "You received a new message.",
+      });
+    } catch (error) {
+      console.error("Message notification failed:", error?.name || "Error");
+    }
     res.status(201).json({
       success: true,
       message: { ...publicMessage(message, text), recipient: message.recipient, property: message.property },
       notificationWarning: notificationCreated ? undefined : "The message was sent, but its notification could not be created.",
     });
-  } catch (error) { res.status(500).json({ success: false, message: "Could not send message." }); }
+  } catch (error) {
+    console.error("Chat message send failed:", {
+      stage: failureStage,
+      name: error?.name || "Error",
+      code: error?.code,
+      httpCode: error?.http_code,
+    });
+    res.status(500).json({ success: false, message: "Could not send message." });
+  }
 };
 
 const getMessageImage = async (req, res) => {

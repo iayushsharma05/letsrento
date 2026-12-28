@@ -412,6 +412,38 @@ test("chat image uploads are encrypted and downloadable only by conversation par
   assert.equal(JSON.stringify(chat.body).includes("encryptedData"), false);
 });
 
+test("chat image sends fall back to encrypted database storage when remote upload fails", async (t) => {
+  const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+  t.mock.method(chatImageStorage, "configured", () => true);
+  t.mock.method(chatImageStorage, "uploadEncrypted", async () => {
+    throw Object.assign(new Error("Remote image storage unavailable"), { http_code: 503 });
+  });
+  const req = request();
+  req.body = { text: "" };
+  req.files = [{ buffer: image, mimetype: "image/png", size: image.length }];
+  t.mock.method(Property, "findById", () => query({ _id: home, owner: other }));
+  const create = t.mock.method(Message, "create", async (record) => new Message(record));
+  t.mock.method(Notification, "create", async () => ({}));
+  t.mock.method(PushSubscription, "find", () => query([]));
+  t.mock.method(console, "error", () => {});
+
+  const sent = response();
+  await sendMessage(req, sent);
+
+  assert.equal(sent.code, 201);
+  const stored = create.mock.calls[0].arguments[0];
+  assert.equal(stored.attachments[0].cloudinaryPublicId, undefined);
+  assert.ok(Buffer.isBuffer(stored.attachments[0].encryptedData));
+  const savedMessage = new Message(stored).toObject();
+  t.mock.method(Message, "findOne", () => query(savedMessage));
+  const imageResponse = response();
+  await getMessageImage({
+    auth: { userId: String(me) },
+    params: { propertyId: String(home), messageId: String(stored._id), attachmentIndex: "0" },
+  }, imageResponse);
+  assert.deepEqual(imageResponse.sent, image);
+});
+
 test("a missing or malformed message key never allows a plaintext write", async (t) => {
   const key = process.env.MESSAGE_ENCRYPTION_KEY;
   t.after(() => { process.env.MESSAGE_ENCRYPTION_KEY = key; });
