@@ -19,6 +19,8 @@ The root `dev` script uses `concurrently` for the API and Vite app. Start the Op
 
 During local development, the client sends `/api` requests through the Vite proxy to `http://localhost:5000` by default. Override this with `VITE_DEV_API_TARGET` only when the backend runs elsewhere.
 
+New PG listings use one total-room count and rent rates for Single, Double, Triple, and Four-sharing. Rooms start unassigned; booking confirmation atomically assigns a room and bed, while cancellations can return an empty room to the unassigned pool. Owners can manage online/offline occupants and block or reopen rooms and beds from **My Listings → Manage Rooms**.
+
 ## Email verification
 
 Manual signup collects personal details, verifies an Indian `+91` mobile number through WhatsApp, then asks the user to create a password. Email is used for account communication and password login; signup does not send an email OTP or mark the email as verified. Password reset also uses WhatsApp OTP.

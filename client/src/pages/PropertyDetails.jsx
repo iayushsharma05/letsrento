@@ -127,8 +127,11 @@ const PropertyDetails = () => {
 
             {property.propertyType === "PG" && property.roomTypes?.length > 0 && (
               <section className="property-detail-section" aria-label="PG room and bed availability">
-                <h2>PG room types and availability</h2>
-                <p className="property-section-subtitle">Availability comes from active bed bookings; a shared room stays listed until its beds are full.</p>
+                <h2>PG sharing options and availability</h2>
+                <p className="property-section-subtitle">
+                  Rooms are assigned a sharing type when a booking is confirmed.
+                  {property.pgAvailability?.unassignedRooms ? ` ${property.pgAvailability.unassignedRooms} room(s) are currently unassigned.` : " Availability is updated from active bed bookings."}
+                </p>
                 <div className="property-highlight-pills">
                   {property.roomTypes.map((roomType) => (
                     <span key={roomType.sharingType}>

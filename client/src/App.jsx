@@ -10,6 +10,7 @@ import RoleSelection from "./auth/pages/roleSelection";
 import Dashboard from "./pages/Dashboard";
 import Profile from "./pages/Profile";
 import EditProperty from "./pages/EditProperty";
+import PgRoomManagement from "./pages/PgRoomManagement";
 import ForgotPassword from "./auth/pages/forgotPassword";
 import { BrowseProperties, OwnerProperties, PostProperty } from "./pages/Properties";
 import Chat from "./pages/Chat";
@@ -35,10 +36,12 @@ const ProtectedRoute = ({ children, needsRole = false }) => {
   return children;
 };
 
-const RoleRoute = ({ role, children }) => {
+const RoleRoute = ({ role, children, allowAdmin = false }) => {
   const { user } = useAuth();
   const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
-  return activeRole === role ? children : <Navigate to={activeRole === "owner" ? "/seller" : "/buyer"} replace />;
+  return activeRole === role || (allowAdmin && user?.role === "admin")
+    ? children
+    : <Navigate to={activeRole === "owner" ? "/seller" : "/buyer"} replace />;
 };
 
 const LegacyMessageRedirect = () => {
@@ -74,6 +77,7 @@ function AppRoutes() {
       <Route path="/seller" element={<RoleRoute role="owner"><Dashboard role="seller" /></RoleRoute>} />
       <Route path="/profile" element={<Profile />} />
       <Route path="/seller/properties" element={<OwnerProperties />} />
+      <Route path="/seller/properties/:propertyId/rooms" element={<RoleRoute role="owner" allowAdmin><PgRoomManagement /></RoleRoute>} />
       <Route path="/seller/properties/:propertyId/edit" element={<RoleRoute role="owner"><EditProperty /></RoleRoute>} />
       <Route path="/seller/new-property" element={<PostProperty />} />
       <Route path="/messages/chat" element={<Chat />} />

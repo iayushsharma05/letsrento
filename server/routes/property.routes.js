@@ -10,7 +10,10 @@ const {
   updateProperty,
   repostProperty,
   addOfflinePgBooking,
+  getPgRoomInventory,
   cancelOfflinePgBooking,
+  setPgRoomBlocked,
+  setPgBedBlocked,
   markPropertyBookedOffline,
   myProperties,
 } = require("../controllers/property.controller");
@@ -41,10 +44,13 @@ const identifyViewer = (req, res, next) =>
 
 router.get("/", identifyViewer, listProperties);
 router.get("/mine", authenticate, myProperties);
+router.get("/:id/rooms", authenticate, getPgRoomInventory);
 router.get("/:id", identifyViewer, getProperty);
 router.post("/:id/repost", authenticate, repostProperty);
 router.post("/:id/offline-bookings", authenticate, addOfflinePgBooking);
 router.delete("/:id/offline-bookings/:bookingId", authenticate, cancelOfflinePgBooking);
+router.patch("/:id/rooms/:roomNumber/blocked", authenticate, setPgRoomBlocked);
+router.patch("/:id/rooms/:roomNumber/beds/:bedNumber/blocked", authenticate, setPgBedBlocked);
 router.post("/:id/book-offline", authenticate, markPropertyBookedOffline);
 cloudinary.config(cloudinaryConfig);
 const storage = new CloudinaryStorage({ cloudinary, params: { folder: "letsrento/properties", allowed_formats: ["jpg", "jpeg", "png", "webp"] } });

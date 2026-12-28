@@ -278,7 +278,8 @@ export const BrowseProperties = () => {
                     </p>
                     <div className="property-summary-facts">
                       {property.roomTypes?.length > 0 && <>
-                        <span>{property.roomTypes.reduce((sum, type) => sum + type.availableBeds, 0)} beds available</span>
+                        <span>{property.pgAvailability?.availableRooms ?? 0} rooms available</span>
+                        {property.pgAvailability?.unassignedRooms > 0 && <span>{property.pgAvailability.unassignedRooms} unassigned</span>}
                         {property.roomTypes.filter((type) => type.availableBeds > 0).map((type) => <span key={type.sharingType}>
                           {sharingTypes.find((option) => option.value === type.sharingType)?.label}
                         </span>)}

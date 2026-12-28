@@ -264,6 +264,7 @@ const acceptOffer = async (req, res) => {
               reserveBedUpdate(slot.roomNumber, {
                 bookingId,
                 bedNumber: slot.bedNumber,
+                sharingType: deal.roomTypeId,
                 deal: deal._id,
                 renter,
                 source: "ONLINE",
@@ -640,7 +641,7 @@ const cancelDeal = async (req, res) => {
               },
             },
           },
-          cancelBedUpdate(deal.pgBookingId, cancelledAt),
+          cancelBedUpdate(deal.pgBookingId, cancelledAt, property.pgInventoryMode === "dynamic"),
           { session }
         );
         if (cancellation.modifiedCount !== 1) throw conflict("This PG booking is already cancelled or its bed allocation has changed.");

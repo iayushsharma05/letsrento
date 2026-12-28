@@ -36,5 +36,10 @@ export const verifyDonationOrder = async (orderId) => (await api.post(`/payments
 export const repostProperty = async (propertyId) => (await api.post(`/properties/${propertyId}/repost`)).data;
 export const bookPropertyOffline = async (propertyId) => (await api.post(`/properties/${propertyId}/book-offline`)).data;
 export const addOfflinePgBooking = async (propertyId, booking) => (await api.post(`/properties/${propertyId}/offline-bookings`, booking)).data;
+export const getPgRoomInventory = async (propertyId) => (await api.get(`/properties/${propertyId}/rooms`)).data;
 export const cancelOfflinePgBooking = async (propertyId, bookingId) => (await api.delete(`/properties/${propertyId}/offline-bookings/${encodeURIComponent(bookingId)}`)).data;
+export const setPgRoomBlocked = async (propertyId, roomNumber, blocked) =>
+  (await api.patch(`/properties/${propertyId}/rooms/${encodeURIComponent(roomNumber)}/blocked`, { blocked })).data;
+export const setPgBedBlocked = async (propertyId, roomNumber, bedNumber, blocked) =>
+  (await api.patch(`/properties/${propertyId}/rooms/${encodeURIComponent(roomNumber)}/beds/${bedNumber}/blocked`, { blocked })).data;
 export const cancelPgBooking = async (propertyId) => (await api.post(`/deals/${propertyId}/cancel`)).data;

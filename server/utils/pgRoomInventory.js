@@ -55,6 +55,106 @@ function activeBookingCount(room) {
   return (room.bookings || []).filter((booking) => booking.status === "active").length;
 }
 
+function parseDynamicRoomTypes(input) {
+  if (typeof input === "string") {
+    try {
+      input = JSON.parse(input);
+    } catch {
+      throw new Error("Enter valid PG sharing rents.");
+    }
+  }
+  if (!Array.isArray(input)) throw new Error("Enter valid PG sharing rents.");
+  const bySharing = new Map();
+  for (const item of input) {
+    const sharingType = item?.sharingType || item?.sharing;
+    if (!sharingTypes.includes(sharingType) || bySharing.has(sharingType)) {
+      throw new Error("Choose each PG sharing type only once.");
+    }
+    const rent = Number(item.rent);
+    const securityDeposit = Number(item.securityDeposit || 0);
+    if (!Number.isFinite(rent) || rent < 1) throw new Error(`Enter the monthly rent for ${sharingType} sharing.`);
+    if (!Number.isFinite(securityDeposit) || securityDeposit < 0) {
+      throw new Error(`Enter a valid security deposit for ${sharingType} sharing.`);
+    }
+    bySharing.set(sharingType, {
+      sharingType,
+      capacity: sharingCapacities[sharingType],
+      totalRooms: 0,
+      rent,
+      securityDeposit,
+      airConditioning: Boolean(item.airConditioning),
+      wifi: Boolean(item.wifi),
+      furnishing: ["Furnished", "Unfurnished"].includes(item.furnishing) ? item.furnishing : "Unfurnished",
+      foodAvailable: Boolean(item.foodAvailable),
+      additionalFacilities: String(item.additionalFacilities || "").trim().slice(0, 500),
+      photos: Array.isArray(item.photos) ? item.photos.filter((photo) => typeof photo === "string").slice(0, 5) : [],
+    });
+  }
+  if (sharingTypes.some((sharingType) => !bySharing.has(sharingType))) {
+    throw new Error("Enter monthly rent for Single, Double, Triple, and Four-sharing.");
+  }
+  return sharingTypes.map((sharingType) => bySharing.get(sharingType));
+}
+
+function createUnassignedPhysicalRooms(totalRooms) {
+  const count = Number(totalRooms);
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error("Enter a whole number of PG rooms greater than zero.");
+  }
+  return Array.from({ length: count }, (_, index) => ({
+    roomNumber: String(index + 101),
+    roomTypeId: null,
+    sharingType: null,
+    capacity: 0,
+    manualBlocked: false,
+    blockedBeds: [],
+    bookings: [],
+  }));
+}
+
+function syncDynamicPhysicalRooms(totalRooms, currentRooms = []) {
+  const count = Number(totalRooms);
+  if (!Number.isInteger(count) || count < 1) throw new Error("Enter a whole number of PG rooms greater than zero.");
+  const retained = currentRooms.filter((room) =>
+    (room.bookings || []).length > 0 || room.manualBlocked || (room.blockedBeds || []).length > 0
+  );
+  if (count < retained.length) {
+    throw new Error(`Room count cannot be lower than the ${retained.length} room(s) with booking history or manual blocks.`);
+  }
+  const availableToKeep = currentRooms.filter((room) => !retained.includes(room));
+  const nextRooms = [...retained, ...availableToKeep].slice(0, count).map((room) => {
+    const keepAssignment = activeBookingCount(room) > 0 || room.manualBlocked || (room.blockedBeds || []).length > 0;
+    return {
+      ...room,
+      roomTypeId: keepAssignment ? room.sharingType || room.roomTypeId : null,
+      sharingType: keepAssignment ? room.sharingType || room.roomTypeId : null,
+      capacity: keepAssignment ? Number(room.capacity) : 0,
+      manualBlocked: Boolean(room.manualBlocked),
+      blockedBeds: room.blockedBeds || [],
+      bookings: room.bookings || [],
+    };
+  });
+  const usedNumbers = new Set(nextRooms.map((room) => String(room.roomNumber)));
+  let nextNumber = 101;
+  while (nextRooms.length < count) {
+    while (usedNumbers.has(String(nextNumber))) nextNumber += 1;
+    nextRooms.push({
+      roomNumber: String(nextNumber),
+      roomTypeId: null,
+      sharingType: null,
+      capacity: 0,
+      manualBlocked: false,
+      blockedBeds: [],
+      bookings: [],
+    });
+    usedNumbers.add(String(nextNumber++));
+  }
+  if (new Set(nextRooms.map((room) => String(room.roomNumber))).size !== nextRooms.length) {
+    throw new Error("PG room numbers must be unique within the property.");
+  }
+  return nextRooms.sort((left, right) => String(left.roomNumber).localeCompare(String(right.roomNumber), undefined, { numeric: true }));
+}
+
 function syncPhysicalRooms(roomTypes, currentRooms = []) {
   const rooms = [];
   const retainedNumbers = new Set();
@@ -112,6 +212,7 @@ function syncPhysicalRooms(roomTypes, currentRooms = []) {
 function roomTypeSummary(roomTypes, rooms) {
   return roomTypes.map((type) => {
     const matchingRooms = rooms.filter((room) => room.roomTypeId === type.sharingType);
+    const unassignedRooms = rooms.filter((room) => !room.sharingType && !room.manualBlocked);
     let availableBeds = 0;
     let onlineBookedBeds = 0;
     let offlineBookedBeds = 0;
@@ -120,7 +221,10 @@ function roomTypeSummary(roomTypes, rooms) {
     let emptyRooms = 0;
     for (const room of matchingRooms) {
       const bookings = (room.bookings || []).filter((booking) => booking.status === "active");
-      const remaining = Math.max(0, room.capacity - bookings.length);
+      const blockedBeds = room.blockedBeds || [];
+      const remaining = room.manualBlocked
+        ? 0
+        : Math.max(0, room.capacity - bookings.length - blockedBeds.filter((bed) => !bookings.some((booking) => booking.bedNumber === bed)).length);
       availableBeds += remaining;
       onlineBookedBeds += bookings.filter((booking) => booking.source === "ONLINE").length;
       offlineBookedBeds += bookings.filter((booking) => booking.source === "OFFLINE").length;
@@ -132,7 +236,8 @@ function roomTypeSummary(roomTypes, rooms) {
       ...type,
       totalRooms: matchingRooms.length,
       totalBeds: matchingRooms.reduce((total, room) => total + room.capacity, 0),
-      availableBeds,
+      availableBeds: availableBeds + unassignedRooms.length * type.capacity,
+      unassignedRooms: unassignedRooms.length,
       onlineBookedBeds,
       offlineBookedBeds,
       fullyOccupiedRooms,
@@ -143,25 +248,36 @@ function roomTypeSummary(roomTypes, rooms) {
 }
 
 function availableRoomNumbers(property, sharingType) {
-  return (property.physicalRooms || [])
-    .filter((room) => room.sharingType === sharingType && activeBookingCount(room) < room.capacity)
-    .sort((left, right) => activeBookingCount(right) - activeBookingCount(left)
-      || String(left.roomNumber).localeCompare(String(right.roomNumber), undefined, { numeric: true }))
-    .map((room) => String(room.roomNumber));
+  return [...new Set(availableBedSlots(property, sharingType).map((slot) => slot.roomNumber))];
 }
 
 function availableBedSlots(property, sharingType) {
+  const capacity = sharingCapacities[sharingType];
   return (property.physicalRooms || [])
-    .filter((room) => room.sharingType === sharingType && activeBookingCount(room) < room.capacity)
-    .sort((left, right) => activeBookingCount(right) - activeBookingCount(left)
-      || String(left.roomNumber).localeCompare(String(right.roomNumber), undefined, { numeric: true }))
+    .filter((room) => !room.manualBlocked && (
+      (room.sharingType === sharingType && activeBookingCount(room) < room.capacity)
+      || (!room.sharingType && Number(room.capacity) === 0)
+    ))
+    .sort((left, right) => {
+      const leftUnassigned = !left.sharingType;
+      const rightUnassigned = !right.sharingType;
+      if (leftUnassigned !== rightUnassigned) return Number(leftUnassigned) - Number(rightUnassigned);
+      return activeBookingCount(right) - activeBookingCount(left)
+        || String(left.roomNumber).localeCompare(String(right.roomNumber), undefined, { numeric: true });
+    })
     .flatMap((room) => {
       const occupiedBeds = new Set((room.bookings || [])
         .filter((booking) => booking.status === "active")
         .map((booking) => Number(booking.bedNumber)));
-      return Array.from({ length: room.capacity }, (_, index) => index + 1)
-        .filter((bedNumber) => !occupiedBeds.has(bedNumber))
-        .map((bedNumber) => ({ roomNumber: String(room.roomNumber), bedNumber }));
+      const assignedCapacity = room.sharingType ? Number(room.capacity) : capacity;
+      const blockedBeds = new Set(room.blockedBeds || []);
+      return Array.from({ length: assignedCapacity }, (_, index) => index + 1)
+        .filter((bedNumber) => !occupiedBeds.has(bedNumber) && !blockedBeds.has(bedNumber))
+        .map((bedNumber) => ({
+          roomNumber: String(room.roomNumber),
+          bedNumber,
+          ...(!room.sharingType ? { assignSharing: true } : {}),
+        }));
     });
 }
 
@@ -184,6 +300,7 @@ function bookingCondition(roomNumber, bookingId, sharingType, bedNumber) {
         vars: { selectedRoom },
         in: {
           $and: [
+            { $eq: ["$$selectedRoom.roomNumber", String(roomNumber)] },
             {
               $lt: [
                 {
@@ -195,10 +312,42 @@ function bookingCondition(roomNumber, bookingId, sharingType, bedNumber) {
                     },
                   },
                 },
-                { $ifNull: ["$$selectedRoom.capacity", 0] },
+                {
+                  $cond: [
+                    { $eq: [{ $ifNull: ["$$selectedRoom.capacity", 0] }, 0] },
+                    sharingCapacities[sharingType],
+                    "$$selectedRoom.capacity",
+                  ],
+                },
               ],
             },
-            ...(sharingType ? [{ $eq: ["$$selectedRoom.sharingType", sharingType] }] : []),
+            { $ne: ["$$selectedRoom.manualBlocked", true] },
+            ...(sharingType ? [{
+              $or: [
+                { $eq: ["$$selectedRoom.sharingType", sharingType] },
+                { $eq: [{ $ifNull: ["$$selectedRoom.sharingType", null] }, null] },
+              ],
+            }] : []),
+            ...(sharingType ? [{
+              $or: [
+                { $eq: [{ $ifNull: ["$$selectedRoom.capacity", 0] }, 0] },
+                { $eq: ["$$selectedRoom.capacity", sharingCapacities[sharingType]] },
+              ],
+            }] : []),
+            ...(bedNumber ? [{
+              $eq: [
+                {
+                  $size: {
+                    $filter: {
+                      input: { $ifNull: ["$$selectedRoom.blockedBeds", []] },
+                      as: "blockedBed",
+                      cond: { $eq: ["$$blockedBed", Number(bedNumber)] },
+                    },
+                  },
+                },
+                0,
+              ],
+            }] : []),
             ...(bedNumber ? [{
               $eq: [
                 {
@@ -254,19 +403,36 @@ function freeBedsExpression() {
         input: { $ifNull: ["$physicalRooms", []] },
         as: "room",
         in: {
-          $max: [
+          $cond: [
+            { $eq: ["$$room.manualBlocked", true] },
             0,
             {
-              $subtract: [
-                "$$room.capacity",
+              $cond: [
+                { $eq: [{ $ifNull: ["$$room.capacity", 0] }, 0] },
+                1,
                 {
-                  $size: {
-                    $filter: {
-                      input: { $ifNull: ["$$room.bookings", []] },
-                      as: "booking",
-                      cond: { $eq: ["$$booking.status", "active"] },
+                  $max: [
+                    0,
+                    {
+                      $subtract: [
+                        "$$room.capacity",
+                        {
+                          $add: [
+                            {
+                              $size: {
+                                $filter: {
+                                  input: { $ifNull: ["$$room.bookings", []] },
+                                  as: "booking",
+                                  cond: { $eq: ["$$booking.status", "active"] },
+                                },
+                              },
+                            },
+                            { $size: { $ifNull: ["$$room.blockedBeds", []] } },
+                          ],
+                        },
+                      ],
                     },
-                  },
+                  ],
                 },
               ],
             },
@@ -319,6 +485,29 @@ function reserveBedUpdate(roomNumber, booking) {
                   $mergeObjects: [
                     "$$room",
                     {
+                      ...(booking.sharingType ? {
+                        roomTypeId: {
+                          $cond: [
+                            { $eq: [{ $ifNull: ["$$room.capacity", 0] }, 0] },
+                            booking.sharingType,
+                            "$$room.roomTypeId",
+                          ],
+                        },
+                        sharingType: {
+                          $cond: [
+                            { $eq: [{ $ifNull: ["$$room.capacity", 0] }, 0] },
+                            booking.sharingType,
+                            "$$room.sharingType",
+                          ],
+                        },
+                        capacity: {
+                          $cond: [
+                            { $eq: [{ $ifNull: ["$$room.capacity", 0] }, 0] },
+                            sharingCapacities[booking.sharingType],
+                            "$$room.capacity",
+                          ],
+                        },
+                      } : {}),
                       bookings: {
                         $concatArrays: [
                           { $ifNull: ["$$room.bookings", []] },
@@ -339,7 +528,7 @@ function reserveBedUpdate(roomNumber, booking) {
   ];
 }
 
-function cancelBedUpdate(bookingId, cancelledAt = new Date()) {
+function cancelBedUpdate(bookingId, cancelledAt = new Date(), resetWhenVacant = true) {
   return [
     {
       $set: {
@@ -348,10 +537,9 @@ function cancelBedUpdate(bookingId, cancelledAt = new Date()) {
             input: "$physicalRooms",
             as: "room",
             in: {
-              $mergeObjects: [
-                "$$room",
-                {
-                  bookings: {
+              $let: {
+                vars: {
+                  nextBookings: {
                     $map: {
                       input: { $ifNull: ["$$room.bookings", []] },
                       as: "booking",
@@ -370,6 +558,174 @@ function cancelBedUpdate(bookingId, cancelledAt = new Date()) {
                     },
                   },
                 },
+                in: {
+                  $let: {
+                    vars: {
+                      resetRoom: {
+                        $and: [
+                          Boolean(resetWhenVacant),
+                          { $ne: ["$$room.manualBlocked", true] },
+                          { $eq: [{ $size: { $ifNull: ["$$room.blockedBeds", []] } }, 0] },
+                          {
+                            $eq: [
+                              {
+                                $size: {
+                                  $filter: {
+                                    input: "$$nextBookings",
+                                    as: "booking",
+                                    cond: { $eq: ["$$booking.status", "active"] },
+                                  },
+                                },
+                              },
+                              0,
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                    in: {
+                      $mergeObjects: [
+                        "$$room",
+                        {
+                          bookings: "$$nextBookings",
+                          roomTypeId: { $cond: ["$$resetRoom", null, "$$room.roomTypeId"] },
+                          sharingType: { $cond: ["$$resetRoom", null, "$$room.sharingType"] },
+                          capacity: { $cond: ["$$resetRoom", 0, "$$room.capacity"] },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    ...availabilityStages(),
+  ];
+}
+
+function setManualRoomBlockedUpdate(roomNumber, blocked, resetWhenVacant = true) {
+  return [
+    {
+      $set: {
+        physicalRooms: {
+          $map: {
+            input: "$physicalRooms",
+            as: "room",
+            in: {
+              $cond: [
+                { $eq: ["$$room.roomNumber", String(roomNumber)] },
+                {
+                  $let: {
+                    vars: {
+                      resetRoom: {
+                        $and: [
+                          Boolean(resetWhenVacant),
+                          { $eq: [Boolean(blocked), false] },
+                          {
+                            $eq: [
+                              {
+                                $size: {
+                                  $filter: {
+                                    input: { $ifNull: ["$$room.bookings", []] },
+                                    as: "booking",
+                                    cond: { $eq: ["$$booking.status", "active"] },
+                                  },
+                                },
+                              },
+                              0,
+                            ],
+                          },
+                          { $eq: [{ $size: { $ifNull: ["$$room.blockedBeds", []] } }, 0] },
+                        ],
+                      },
+                    },
+                    in: {
+                      $mergeObjects: [
+                        "$$room",
+                        {
+                          manualBlocked: Boolean(blocked),
+                          roomTypeId: { $cond: ["$$resetRoom", null, "$$room.roomTypeId"] },
+                          sharingType: { $cond: ["$$resetRoom", null, "$$room.sharingType"] },
+                          capacity: { $cond: ["$$resetRoom", 0, "$$room.capacity"] },
+                        },
+                      ],
+                    },
+                  },
+                },
+                "$$room",
+              ],
+            },
+          },
+        },
+      },
+    },
+    ...availabilityStages(),
+  ];
+}
+
+function setManualBedBlockedUpdate(roomNumber, bedNumber, blocked, resetWhenVacant = true) {
+  const currentBeds = { $ifNull: ["$$room.blockedBeds", []] };
+  const updatedBeds = blocked
+    ? { $setUnion: [currentBeds, [Number(bedNumber)]] }
+    : { $setDifference: [currentBeds, [Number(bedNumber)]] };
+  return [
+    {
+      $set: {
+        physicalRooms: {
+          $map: {
+            input: "$physicalRooms",
+            as: "room",
+            in: {
+              $cond: [
+                { $eq: ["$$room.roomNumber", String(roomNumber)] },
+                {
+                  $let: {
+                    vars: { nextBeds: updatedBeds },
+                    in: {
+                      $let: {
+                        vars: {
+                          resetRoom: {
+                            $and: [
+                              Boolean(resetWhenVacant),
+                              { $eq: [Boolean(blocked), false] },
+                              { $ne: ["$$room.manualBlocked", true] },
+                              {
+                                $eq: [
+                                  {
+                                    $size: {
+                                      $filter: {
+                                        input: { $ifNull: ["$$room.bookings", []] },
+                                        as: "booking",
+                                        cond: { $eq: ["$$booking.status", "active"] },
+                                      },
+                                    },
+                                  },
+                                  0,
+                                ],
+                              },
+                              { $eq: [{ $size: "$$nextBeds" }, 0] },
+                            ],
+                          },
+                        },
+                        in: {
+                          $mergeObjects: [
+                            "$$room",
+                            {
+                              blockedBeds: "$$nextBeds",
+                              roomTypeId: { $cond: ["$$resetRoom", null, "$$room.roomTypeId"] },
+                              sharingType: { $cond: ["$$resetRoom", null, "$$room.sharingType"] },
+                              capacity: { $cond: ["$$resetRoom", 0, "$$room.capacity"] },
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  },
+                },
+                "$$room",
               ],
             },
           },
@@ -388,7 +744,10 @@ module.exports = {
   sharingCapacities,
   sharingTypes,
   parseRoomTypes,
+  parseDynamicRoomTypes,
   activeBookingCount,
+  createUnassignedPhysicalRooms,
+  syncDynamicPhysicalRooms,
   syncPhysicalRooms,
   roomTypeSummary,
   availableRoomNumbers,
@@ -396,5 +755,8 @@ module.exports = {
   bookingCondition,
   reserveBedUpdate,
   cancelBedUpdate,
+  setManualRoomBlockedUpdate,
+  setManualBedBlockedUpdate,
+  availabilityStages,
   createOfflineBookingId,
 };

@@ -37,7 +37,6 @@ const compressImage = async (file) => {
 
 const PropertyPhotos = ({ files, previews, onChange, preparing, onPreparing }) => {
   const gallery = useRef(null);
-  const camera = useRef(null);
   const [error, setError] = useState("");
   const remaining = MAX_PHOTOS - files.length;
 
@@ -89,13 +88,9 @@ const PropertyPhotos = ({ files, previews, onChange, preparing, onPreparing }) =
         <span className="photo-count" role="status">{preparing ? "Preparing…" : `${files.length} / ${MAX_PHOTOS}`}</span>
       </div>
       <input ref={gallery} hidden type="file" accept="image/*" multiple onChange={selectPhotos} aria-label="Choose property photos" />
-      <input ref={camera} hidden type="file" accept="image/*" capture="environment" onChange={selectPhotos} aria-label="Take a property photo" />
       <div className="property-photo-actions">
         <button type="button" id="choose-property-photos" className="btn btn-outline-primary" disabled={!remaining || preparing} onClick={() => gallery.current.click()}>
           <i className="bi bi-images" aria-hidden="true" /> Add photos
-        </button>
-        <button type="button" className="btn btn-outline-primary" disabled={!remaining || preparing} onClick={() => camera.current.click()}>
-          <i className="bi bi-camera" aria-hidden="true" /> Take photo
         </button>
       </div>
       {files.length > 0 && (
