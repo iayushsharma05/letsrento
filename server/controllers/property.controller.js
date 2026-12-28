@@ -601,6 +601,31 @@ const updateProperty = async (req, res) => {
   }
 };
 
+const archiveProperty = async (req, res) => {
+  try {
+    const owner = req.auth.userId;
+    const user = await User.findById(owner).select("role activeRole");
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") {
+      return res.status(403).json({ success: false, message: "Switch to owner mode before archiving a property." });
+    }
+    const property = await Property.findOneAndUpdate(
+      { _id: req.params.id, owner },
+      { $set: { status: "archived" } },
+      { returnDocument: "after" }
+    );
+    if (!property) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+    return res.json({
+      success: true,
+      property,
+      message: "Listing archived. Existing chats and deals have been kept.",
+    });
+  } catch (error) {
+    console.error("Property archive failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not archive this property." });
+  }
+};
+
 const repostProperty = async (req, res) => {
   try {
     const owner = req.auth.userId;
@@ -611,9 +636,10 @@ const repostProperty = async (req, res) => {
     }
 
     const ownedProperty = await Property.findOne({ _id: req.params.id, owner })
-      .select("isAvailable propertyType roomCapacities roomOptions");
+      .select("status isAvailable propertyType roomCapacities roomOptions");
     if (!ownedProperty) return res.status(404).json({ success: false, message: "Property not found in your listings." });
-    if (ownedProperty.isAvailable) return res.status(409).json({ success: false, message: "This property is already available." });
+    const restoring = ownedProperty.status === "archived";
+    if (!restoring && ownedProperty.isAvailable) return res.status(409).json({ success: false, message: "This property is already available." });
     const hasCapacityInventory = ownedProperty.roomCapacities?.length > 0;
     const hasLegacyInventory = !hasCapacityInventory && ownedProperty.propertyType === "PG";
     if (
@@ -627,14 +653,16 @@ const repostProperty = async (req, res) => {
       {
         _id: req.params.id,
         owner,
-        isAvailable: false,
+        ...(restoring ? { status: "archived" } : { isAvailable: false }),
         ...(hasCapacityInventory
           ? { roomCapacities: { $elemMatch: { availableRooms: { $gt: 0 } } } }
           : hasLegacyInventory
             ? { roomOptions: { $elemMatch: { availableRooms: { $gt: 0 } } } }
             : {}),
       },
-      { $set: { isAvailable: true }, $unset: { bookingStatus: "" } },
+      restoring
+        ? { $set: { status: "approved" } }
+        : { $set: { isAvailable: true, status: "approved" }, $unset: { bookingStatus: "" } },
       { returnDocument: "after" }
     );
     if (!property) {
@@ -647,7 +675,9 @@ const repostProperty = async (req, res) => {
         property,
         owner,
         "property_relisted",
-        `The owner has reposted ${property.title}. It is available again.`
+        restoring
+          ? `The owner has restored ${property.title}.`
+          : `The owner has reposted ${property.title}. It is available again.`
       );
       if (!allNotified) notificationWarning = "Property reposted, but some interested users could not be notified.";
     } catch (error) {
@@ -657,7 +687,7 @@ const repostProperty = async (req, res) => {
     return res.json({
       success: true,
       property,
-      message: "Property reposted and is available again.",
+      message: restoring ? "Listing restored." : "Property reposted and is available again.",
       notificationWarning,
     });
   } catch (error) {
@@ -985,6 +1015,7 @@ module.exports = {
   getProperty,
   createProperty,
   updateProperty,
+  archiveProperty,
   repostProperty,
   addOfflinePgBooking,
   getPgRoomInventory,

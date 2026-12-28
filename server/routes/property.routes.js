@@ -8,6 +8,7 @@ const {
   getProperty,
   createProperty,
   updateProperty,
+  archiveProperty,
   repostProperty,
   addOfflinePgBooking,
   getPgRoomInventory,
@@ -46,6 +47,7 @@ router.get("/", identifyViewer, listProperties);
 router.get("/mine", authenticate, myProperties);
 router.get("/:id/rooms", authenticate, getPgRoomInventory);
 router.get("/:id", identifyViewer, getProperty);
+router.post("/:id/archive", authenticate, archiveProperty);
 router.post("/:id/repost", authenticate, repostProperty);
 router.post("/:id/offline-bookings", authenticate, addOfflinePgBooking);
 router.delete("/:id/offline-bookings/:bookingId", authenticate, cancelOfflinePgBooking);

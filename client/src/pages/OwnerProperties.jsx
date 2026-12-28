@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
+  archiveProperty,
   bookPropertyOffline,
   createProperty,
   getMyProperties,
@@ -70,6 +71,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [compressingImages, setCompressingImages] = useState(false);
   const [repostingId, setRepostingId] = useState("");
   const [bookingOfflineId, setBookingOfflineId] = useState("");
+  const [archivingId, setArchivingId] = useState("");
   const [previews, setPreviews] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [pgTotalRooms, setPgTotalRooms] = useState("");
@@ -209,6 +211,22 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       toast.error(error.response?.data?.message || "Could not repost this property.");
     } finally {
       setRepostingId("");
+    }
+  };
+
+  const handleArchive = async (propertyId) => {
+    if (!window.confirm("Archive this listing? It will be hidden from public browsing. Existing chats and deals will be kept.")) return;
+    try {
+      setArchivingId(propertyId);
+      const result = await archiveProperty(propertyId);
+      setProperties((current) => current.map((property) => property._id === propertyId
+        ? { ...property, ...result.property }
+        : property));
+      toast.success(result.message);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not archive this property.");
+    } finally {
+      setArchivingId("");
     }
   };
 
@@ -547,8 +565,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                     <div>
                       <span className="property-city">{property.locality || property.city}</span>
                       <h3>{property.title}</h3>
-                      <span className={`badge ${property.isAvailable ? "text-bg-success" : "text-bg-secondary"}`}>
-                        {property.isAvailable ? "Available" : property.bookingStatus === "booked_offline" ? "Booked offline" : "Already booked"}
+                      <span className={`badge ${property.status === "archived" ? "text-bg-dark" : property.isAvailable ? "text-bg-success" : "text-bg-secondary"}`}>
+                        {property.status === "archived" ? "Archived" : property.isAvailable ? "Available" : property.bookingStatus === "booked_offline" ? "Booked offline" : "Already booked"}
                       </span>
                     </div>
                     <strong className="my-property-price">₹{Number(property.rent).toLocaleString("en-IN")}<small> / month</small></strong>
@@ -577,16 +595,23 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                     <Link className="btn btn-outline-primary btn-sm" to={`/seller/properties/${property._id}/edit`}><i className="bi bi-pencil me-1" /> Edit listing</Link>
                     <Link className="btn btn-light btn-sm" to={`/properties/${property._id}`}><i className="bi bi-eye me-1" /> View listing</Link>
                     <Link className="btn btn-light btn-sm" to="/messages/chat" state={{ propertyId: property._id }}><i className="bi bi-chat-dots me-1" /> Messages</Link>
-                    {!property.isAvailable && (
+                    {property.status === "archived" ? (
+                      <button type="button" className="btn btn-outline-success btn-sm" disabled={repostingId === property._id} onClick={() => handleRepost(property._id)}>
+                        <BusyLabel busy={repostingId === property._id} label="Restoring…"><i className="bi bi-arrow-counterclockwise me-1" /> Restore listing</BusyLabel>
+                      </button>
+                    ) : !property.isAvailable && (
                       <button type="button" className="btn btn-outline-success btn-sm" disabled={repostingId === property._id} onClick={() => handleRepost(property._id)}>
                         <BusyLabel busy={repostingId === property._id} label="Reposting…"><i className="bi bi-arrow-repeat me-1" /> Repost property</BusyLabel>
                       </button>
                     )}
-                    {property.isAvailable && property.propertyType !== "PG" && (
+                    {property.status !== "archived" && property.isAvailable && property.propertyType !== "PG" && (
                       <button type="button" className="btn btn-outline-secondary btn-sm" disabled={bookingOfflineId === property._id} onClick={() => handleBookOffline(property._id)}>
                         <BusyLabel busy={bookingOfflineId === property._id} label="Updating…"><i className="bi bi-house-lock me-1" /> Mark booked offline</BusyLabel>
                       </button>
                     )}
+                    {property.status !== "archived" && <button type="button" className="btn btn-outline-danger btn-sm" disabled={archivingId === property._id} onClick={() => handleArchive(property._id)}>
+                      <BusyLabel busy={archivingId === property._id} label="Archiving…"><i className="bi bi-archive me-1" /> Archive listing</BusyLabel>
+                    </button>}
                   </div>
                 </div>
               </article>

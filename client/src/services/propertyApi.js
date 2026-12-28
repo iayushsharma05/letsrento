@@ -2,12 +2,12 @@ import api from "./api";
 export const getProperties = async (params) => (await api.get("/properties", { params })).data;
 export const getProperty = async (id) => (await api.get(`/properties/${id}`)).data;
 export const getMyProperties = async () => (await api.get("/properties/mine")).data;
-export const createProperty = async (data) => (await api.post("/properties", data, { headers: { "Content-Type": "multipart/form-data" } })).data;
+export const createProperty = async (data) => (await api.post("/properties", data, { headers: { "Content-Type": undefined } })).data;
 export const updateProperty = async (id, data) => (await api.patch(`/properties/${id}`, data)).data;
 export const getMessages = async (propertyId, participant, after) => (await api.get(`/messages/${propertyId}`, { params: { participant: participant || undefined, after } })).data;
 export const readConversation = async (propertyId, participant, messageIds) =>
   (await api.patch(`/messages/${propertyId}/read`, { participant, messageIds })).data;
-export const sendMessage = async (propertyId, data) => (await api.post(`/messages/${propertyId}`, data, { headers: { "Content-Type": "multipart/form-data" } })).data;
+export const sendMessage = async (propertyId, data) => (await api.post(`/messages/${propertyId}`, data, { headers: { "Content-Type": undefined } })).data;
 export const getMessageImage = async (propertyId, messageId, attachmentIndex) =>
   (await api.get(`/messages/${propertyId}/images/${messageId}/${attachmentIndex}`, { responseType: "blob" })).data;
 export const getConversations = async () => (await api.get("/messages/conversations")).data;
@@ -35,6 +35,7 @@ export const removePushSubscription = async (endpoint) => (await api.delete("/no
 export const getDonationStatus = async (dealId) => (await api.get(`/payments/deals/${dealId}/donation`)).data;
 export const createDonationOrder = async (dealId, amount) => (await api.post(`/payments/deals/${dealId}/donation`, { amount })).data;
 export const verifyDonationOrder = async (orderId) => (await api.post(`/payments/donations/${encodeURIComponent(orderId)}/verify`)).data;
+export const archiveProperty = async (propertyId) => (await api.post(`/properties/${propertyId}/archive`)).data;
 export const repostProperty = async (propertyId) => (await api.post(`/properties/${propertyId}/repost`)).data;
 export const bookPropertyOffline = async (propertyId) => (await api.post(`/properties/${propertyId}/book-offline`)).data;
 export const addOfflinePgBooking = async (propertyId, booking) => (await api.post(`/properties/${propertyId}/offline-bookings`, booking)).data;

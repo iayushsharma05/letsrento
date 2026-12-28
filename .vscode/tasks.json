@@ -1,0 +1,17 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Validate current changes",
+			"type": "shell",
+			"command": "cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"npm run build --prefix client && cd /d D:\\LetsRento\\server && node --test test\\messaging.test.js test\\message-encryption.test.js test\\property-archive.test.js test\\pg-physical-booking.test.js"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}

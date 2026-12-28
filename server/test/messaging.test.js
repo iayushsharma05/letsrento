@@ -20,6 +20,7 @@ const Deal = require("../models/Deal");
 const { streamUpdates, publishUpdate } = require("../services/live.service");
 const { sendPushNotification } = require("../services/push.service");
 const { encryptMessage } = require("../services/messageEncryption");
+const chatImageStorage = require("../services/chatImageStorage");
 
 const me = new mongoose.Types.ObjectId();
 const other = new mongoose.Types.ObjectId();
@@ -367,6 +368,13 @@ test("message delivery wakes the recipient and sender independently of pending p
 
 test("chat image uploads are encrypted and downloadable only by conversation participants", async (t) => {
   const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+  let storedCiphertext;
+  t.mock.method(chatImageStorage, "configured", () => true);
+  t.mock.method(chatImageStorage, "uploadEncrypted", async (messageId, index, ciphertext) => {
+    storedCiphertext = ciphertext;
+    return `letsrento/chat/${messageId}_${index}.bin`;
+  });
+  t.mock.method(chatImageStorage, "downloadEncrypted", async () => storedCiphertext);
   const req = request();
   req.body = { text: "" };
   req.files = [{ buffer: image, mimetype: "image/png", size: image.length }];
@@ -383,7 +391,8 @@ test("chat image uploads are encrypted and downloadable only by conversation par
   assert.equal(sent.body.message.text, "");
   assert.deepEqual(sent.body.message.attachments, [{ index: 0, mimeType: "image/png", size: image.length }]);
   const stored = create.mock.calls[0].arguments[0];
-  assert.notDeepEqual(stored.attachments[0].encryptedData, image);
+  assert.ok(stored.attachments[0].cloudinaryPublicId);
+  assert.notDeepEqual(storedCiphertext, image);
 
   const savedMessage = new Message(stored).toObject();
   const lookup = t.mock.method(Message, "findOne", () => query(savedMessage));

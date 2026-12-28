@@ -6,6 +6,7 @@ const User = require("../models/User");
 const Notification = require("../models/Notification");
 const notifyUser = require("../services/notification.service");
 const { publishUpdate } = require("../services/live.service");
+const chatImageStorage = require("../services/chatImageStorage");
 const {
   messageEncryptionConfigured,
   encryptMessage,
@@ -283,6 +284,9 @@ const sendMessage = async (req, res) => {
     ))) {
       return res.status(400).json({ success: false, message: "Attach up to four valid JPEG, PNG, or WebP images (3 MB maximum each)." });
     }
+    if (images.length && !chatImageStorage.configured()) {
+      return res.status(503).json({ success: false, message: "Chat image storage is unavailable. Please try again later." });
+    }
     const property = await Property.findById(req.params.propertyId).select("owner");
     if (!property) return res.status(404).json({ success: false, message: "Property not found." });
     const recipient = property.owner.toString() === sender ? req.body.recipient : property.owner;
@@ -301,16 +305,35 @@ const sendMessage = async (req, res) => {
       }
     }
     const fields = { _id: new mongoose.Types.ObjectId(), property: property._id, sender, recipient };
-    const message = await Message.create({
-      ...fields,
-      encryptedText: encryptMessage(fields, text),
-      kind: images.length ? "image" : "text",
-      attachments: images.map((file) => ({
-        encryptedData: encryptMessageImage(fields, file.buffer),
-        mimeType: file.mimetype,
-        size: file.size,
-      })),
-    });
+    const uploadedPublicIds = [];
+    let message;
+    try {
+      const attachments = [];
+      for (const [index, file] of images.entries()) {
+        const encryptedData = encryptMessageImage(fields, file.buffer);
+        const publicId = await chatImageStorage.uploadEncrypted(fields._id, index, encryptedData);
+        uploadedPublicIds.push(publicId);
+        attachments.push({
+          cloudinaryPublicId: publicId,
+          mimeType: file.mimetype,
+          size: file.size,
+        });
+      }
+      message = await Message.create({
+        ...fields,
+        encryptedText: encryptMessage(fields, text),
+        kind: images.length ? "image" : "text",
+        attachments,
+      });
+    } catch (error) {
+      const cleanup = await Promise.allSettled(uploadedPublicIds.map((publicId) => chatImageStorage.deleteEncrypted(publicId)));
+      cleanup.forEach((result) => {
+        if (result.status === "rejected") {
+          console.error("Could not remove an orphaned chat image:", result.reason?.name || "Error");
+        }
+      });
+      throw error;
+    }
     publishUpdate(sender, "sent");
     const notificationCreated = await notifyUser({
       recipient,
@@ -342,14 +365,16 @@ const getMessageImage = async (req, res) => {
       _id: messageId,
       property: propertyId,
       $or: [{ sender: req.auth.userId }, { recipient: req.auth.userId }],
-    }).select("property sender recipient attachments.mimeType attachments.size +attachments.encryptedData").lean();
+    }).select("property sender recipient attachments.mimeType attachments.size attachments.cloudinaryPublicId +attachments.encryptedData").lean();
     const attachment = message?.attachments?.[index];
     if (!attachment || !allowedImageTypes.has(attachment.mimeType)) {
       return res.status(404).json({ success: false, message: "Chat image not found." });
     }
-    const encryptedData = Buffer.isBuffer(attachment.encryptedData)
-      ? attachment.encryptedData
-      : Buffer.from(attachment.encryptedData?.buffer || []);
+    const encryptedData = attachment.cloudinaryPublicId
+      ? await chatImageStorage.downloadEncrypted(attachment.cloudinaryPublicId)
+      : Buffer.isBuffer(attachment.encryptedData)
+        ? attachment.encryptedData
+        : Buffer.from(attachment.encryptedData?.buffer || []);
     const image = readMessageImage(message, encryptedData);
     res.set({
       "Cache-Control": "private, no-store",

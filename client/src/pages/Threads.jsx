@@ -5,10 +5,15 @@ import ProfilePhotoPreview from "../components/ProfilePhotoPreview";
 export const nameOf = (person) => [person?.firstName, person?.lastName].filter(Boolean).join(" ") || "LetsRento member";
 export const rent = (value) => "₹" + Number(value).toLocaleString("en-IN");
 export const moveDate = (value) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export const chatPath = (propertyId, participant) => ({
-  pathname: "/messages/chat",
-  state: { propertyId, participant: participant || "" },
-});
+export const chatPath = (propertyId, participant) => {
+  const search = new URLSearchParams({ propertyId });
+  if (participant) search.set("participant", participant);
+  return {
+    pathname: "/messages/chat",
+    search: `?${search.toString()}`,
+    state: { propertyId, participant: participant || "" },
+  };
+};
 export const timeLabel = (value) => {
   if (!value) return "";
   const date = new Date(value);
@@ -68,7 +73,9 @@ export function DealRow({ order }) {
       <span>
         {nameOf(order.participant)} {order.participant?.isPhoneVerified && <VerifiedBadge />} ·
         {order.sharingType && ` ${({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[order.sharingType]} sharing`}
-        {order.roomCapacity && ` · ${order.inventoryMode === "shared_slot" ? `${order.roomCapacity}-person room` : `${order.roomsRequested} ${order.roomCapacity}-person room(s)`}`}
+        {order.roomCapacity && ` · ${order.inventoryMode === "shared_slot"
+          ? `${order.roomCapacity}-person room`
+          : `${order.roomsRequested || 1} ${order.roomCapacity}-person room(s)`}`}
         {order.roomNumber && ` · Room ${order.roomNumber}, bed ${order.bedNumber}`}
         {` · ${rent(order.offerAmount)}/mo`}
       </span>

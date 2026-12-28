@@ -128,7 +128,7 @@ const createOffer = async (req, res) => {
   try {
     const renter = req.auth.userId;
     const property = await Property.findById(req.params.propertyId);
-    if (!property || !property.isAvailable) {
+    if (!property || !property.isAvailable || property.status === "archived") {
       return res.status(400).json({ success: false, message: "This property is no longer available." });
     }
     if (property.owner.toString() === renter) {

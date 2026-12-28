@@ -20,8 +20,11 @@ function Chat() {
   const paymentOrderId = state?.cashfreeOrderId || params.get("cashfree_order_id") || params.get("order_id");
   if (!propertyId) return <Navigate to="/messages" replace />;
   const bookPg = Boolean(state?.bookPg || params.get("action") === "book");
-  if (location.search) {
-    return <Navigate to="/messages/chat" replace state={{
+  const chatParams = new URLSearchParams({ propertyId });
+  if (participant) chatParams.set("participant", participant);
+  const canonicalSearch = `?${chatParams.toString()}`;
+  if (location.search !== canonicalSearch) {
+    return <Navigate to={{ pathname: "/messages/chat", search: canonicalSearch }} replace state={{
       propertyId,
       participant,
       ...(bookPg ? { bookPg: true } : {}),
@@ -410,7 +413,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
       setDealAction("confirm");
       const result = await confirmDeal(propertyId);
       setDeal(result.deal);
-      if (result.notificationWarning) toast.error(result.notificationWarning);
+      if (result.notificationWarning) toast(result.notificationWarning, { icon: "⚠️" });
       toast.success(result.message);
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not confirm deal");
@@ -608,7 +611,9 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
             {deal?.offerAmount > 0 && <strong>{rent(deal.offerAmount)} / month</strong>}
             {deal?.sharingType && <p className="small mb-1">
               Room option · {sharingLabel[deal.sharingType]} sharing
-              {deal.roomCapacity ? ` · ${deal.inventoryMode === "shared_slot" ? `${deal.roomCapacity}-person room` : `${deal.roomsRequested} ${deal.roomCapacity}-person room(s)`}` : ""}
+              {deal.roomCapacity ? ` · ${deal.inventoryMode === "shared_slot"
+                ? `${deal.roomCapacity}-person room`
+                : `${deal.roomsRequested || 1} ${deal.roomCapacity}-person room(s)`}` : ""}
             </p>}
             {deal?.securityDeposit > 0 && <p className="small mb-1">Security deposit · ₹{Number(deal.securityDeposit).toLocaleString("en-IN")}</p>}
             {deal?.roomNumber && <p className="small mb-1">Assigned room · {deal.roomNumber}, bed {deal.bedNumber}</p>}

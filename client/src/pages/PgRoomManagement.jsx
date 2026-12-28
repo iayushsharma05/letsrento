@@ -2,12 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { BusyLabel } from "../components/LoadingStates";
-import { useAuth } from "../context/AuthContext";
+import { useLiveRefresh } from "../services/live";
 import {
   addOfflinePgBooking,
   cancelOfflinePgBooking,
   getPgRoomInventory,
-  getMyProperties,
   setPgBedBlocked,
   setPgRoomBlocked,
 } from "../services/propertyApi";
@@ -33,7 +32,6 @@ const errorMessage = (error, fallback) => error.response?.data?.message || fallb
 
 export default function PgRoomManagement() {
   const { propertyId } = useParams();
-  const { user } = useAuth();
   const [property, setProperty] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -43,9 +41,7 @@ export default function PgRoomManagement() {
   const loadInventory = useCallback(async () => {
     setLoadError("");
     try {
-      const selectedProperty = user?.role === "admin"
-        ? (await getPgRoomInventory(propertyId)).property
-        : (await getMyProperties()).properties.find((item) => item._id === propertyId);
+      const selectedProperty = (await getPgRoomInventory(propertyId)).property;
       if (!selectedProperty) {
         setProperty(null);
         setLoadError("This PG listing was not found in your account.");
@@ -57,11 +53,12 @@ export default function PgRoomManagement() {
     } finally {
       setLoading(false);
     }
-  }, [propertyId, user?.role]);
+  }, [propertyId]);
 
   useEffect(() => {
     loadInventory();
   }, [loadInventory]);
+  useLiveRefresh(loadInventory, 4000);
 
   const rooms = property?.physicalRooms || [];
   const stats = useMemo(() => {

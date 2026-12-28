@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const attachmentSchema = new mongoose.Schema({
-  encryptedData: { type: Buffer, required: true, select: false },
+  encryptedData: { type: Buffer, required() { return !this.cloudinaryPublicId; }, select: false },
+  cloudinaryPublicId: { type: String, required() { return !this.encryptedData; }, select: false },
   mimeType: { type: String, enum: ["image/jpeg", "image/png", "image/webp"], required: true },
   size: { type: Number, min: 1, max: 3 * 1024 * 1024, required: true },
 }, { _id: false });

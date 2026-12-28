@@ -67,6 +67,22 @@ test("chat image encryption binds image bytes to the message and participants", 
   assert.throws(() => readMessageImage(fields, changed));
 });
 
+test("Cloudinary-backed chat attachments validate without storing image bytes in MongoDB", async () => {
+  const message = new Message({
+    ...fields,
+    encryptedText: encryptMessage(fields, ""),
+    kind: "image",
+    attachments: [{
+      cloudinaryPublicId: "letsrento/chat/example.bin",
+      mimeType: "image/png",
+      size: 10,
+    }],
+  });
+
+  await message.validate();
+  assert.equal(message.attachments[0].encryptedData, undefined);
+});
+
 test("empty image-only message text still round-trips through authenticated encryption", () => {
   const encryptedText = encryptMessage(fields, "");
   assert.equal(readMessageText({ ...fields, encryptedText }), "");
