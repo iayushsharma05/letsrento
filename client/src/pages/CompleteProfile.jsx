@@ -2,7 +2,7 @@ import BrandLogo from "../components/BrandLogo";
 import AccountStatus from "../components/AccountStatus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   getPhoneVerificationSession,
   resendWhatsAppOtp,
@@ -18,10 +18,11 @@ import VerifiedBadge from "../components/VerifiedBadge";
 import { isValidIndianPhoneDigits, normalizeIndianPhoneDigits } from "../utils/phone";
 
 const CompleteProfile = () => {
-  const { user, updateUser, signIn } = useAuth();
+  const { user, updateUser, signIn, signOut } = useAuth();
   const navigate = useNavigate();
   const fromProfile = useLocation().state?.fromProfile;
   const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [phoneLoading, setPhoneLoading] = useState(false);
   const [phoneError, setPhoneError] = useState("");
@@ -37,6 +38,20 @@ const CompleteProfile = () => {
   const [locationStatus, setLocationStatus] = useState(user.city ? "" : "We can use your location to set your city.");
   const locationRequested = useRef(false);
   const cityEdited = useRef(false);
+
+  const leaveSetup = async () => {
+    if (fromProfile) {
+      navigate("/profile", { replace: true });
+      return;
+    }
+    try {
+      setLeaving(true);
+      await signOut();
+      navigate("/login", { replace: true });
+    } finally {
+      setLeaving(false);
+    }
+  };
 
   const detectLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -191,6 +206,15 @@ const CompleteProfile = () => {
   return <main className="auth-page"><section className="login-card complete-profile">
     <BrandLogo className="brand-centered" />
     <AccountStatus user={user} />
+    <button
+      type="button"
+      className="auth-link-button complete-profile-back d-flex align-items-center gap-2 mb-2"
+      onClick={leaveSetup}
+      disabled={saving || leaving}
+    >
+      <i className={`bi ${leaving ? "spinner-border spinner-border-sm" : "bi-arrow-left"}`} aria-hidden="true" />
+      {fromProfile ? "Back to profile" : "Sign out and go back to login"}
+    </button>
     <h1>Complete your profile</h1>
     <p>{isPhoneVerified
       ? "Confirm your profile and city. Manage mobile-number changes in account security settings."
@@ -243,7 +267,6 @@ const CompleteProfile = () => {
         {locationStatus && <small className="form-text d-block" role="status">{locationStatus} Location lookup by OpenStreetMap.</small>}
       </div>
       <button className="signup-btn" disabled={saving || (!isPhoneVerified && !canDeferPhoneVerification)} type="submit"><BusyLabel busy={saving} label="Saving profile…">{fromProfile ? "Save profile" : "Continue"} <i className="bi bi-arrow-right" /></BusyLabel></button>
-      {fromProfile && <Link className="text-center" to="/profile" replace>Cancel</Link>}
     </form>
     {!isPhoneVerified && challengeToken && <>
       <p className="whatsapp-auth-copy mt-3">Enter the six-digit code sent to <strong>+91 ••••••{form.phone.slice(-4)}</strong>.</p>
