@@ -16,6 +16,24 @@ const propertyAmenities = [
   "Geyser",
 ];
 
+const roomOptionSchema = new mongoose.Schema({
+  sharing: { type: String, enum: ["single", "double", "triple", "quadruple"], required: true },
+  totalRooms: { type: Number, min: 0, required: true },
+  availableRooms: { type: Number, min: 0, required: true },
+  rent: { type: Number, min: 1, required: true },
+}, { _id: false });
+
+const roomCapacitySchema = new mongoose.Schema({
+  capacity: { type: Number, enum: [3, 4], required: true },
+  totalRooms: { type: Number, min: 0, required: true },
+  availableRooms: { type: Number, min: 0, required: true },
+}, { _id: false });
+
+const sharingRateSchema = new mongoose.Schema({
+  sharing: { type: String, enum: ["single", "double", "triple", "quadruple"], required: true },
+  rent: { type: Number, min: 1, required: true },
+}, { _id: false });
+
 const propertySchema = new mongoose.Schema({
   propertyId: { type: String, unique: true, sparse: true },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -35,6 +53,10 @@ const propertySchema = new mongoose.Schema({
   isAvailable: { type: Boolean, default: true },
   bookingStatus: { type: String, enum: ["booked", "booked_offline"] },
   propertyType: { type: String, enum: ["Home","PG","Flat","Independent House","Apartment","Hostel","Private Room","Shared Room","Studio Apartment","Villa"], default: "Flat" },
+  roomCapacities: { type: [roomCapacitySchema], default: [] },
+  sharingRates: { type: [sharingRateSchema], default: [] },
+  // Retained for PG listings created before room-capacity inventory was introduced.
+  roomOptions: { type: [roomOptionSchema], default: [] },
   configuration: { type: String, enum: ["1RK","1BHK","2BHK","3BHK","4BHK"] },
   status: { type: String, enum: ["draft","pending","approved","rejected","archived"], default: "approved" },
   locality: { type: String, trim: true },
@@ -49,6 +71,22 @@ const propertySchema = new mongoose.Schema({
 
 propertySchema.pre("validate", function generatePropertyId() {
   if (!this.propertyId) this.propertyId = `LR-${randomBytes(8).toString("hex").toUpperCase()}`;
+  if (this.propertyType === "PG") {
+    if (this.roomCapacities.length || this.sharingRates.length) {
+      if (!this.roomCapacities.length || this.sharingRates.length !== 4) {
+        this.invalidate("roomCapacities", "PG listings need room capacities and all four sharing rents.");
+      }
+      const roomCapacities = this.roomCapacities.map((room) => room.capacity);
+      const sharingRates = this.sharingRates.map((option) => option.sharing);
+      if (new Set(roomCapacities).size !== roomCapacities.length) this.invalidate("roomCapacities", "Each PG room capacity can only be listed once.");
+      if (new Set(sharingRates).size !== sharingRates.length) this.invalidate("sharingRates", "Each PG sharing rent can only be listed once.");
+      if (this.roomCapacities.some((room) => room.availableRooms > room.totalRooms)) {
+        this.invalidate("roomCapacities", "Available rooms cannot exceed the total rooms.");
+      }
+    } else if (!this.roomOptions.length || !this.roomOptions.some((option) => option.totalRooms > 0)) {
+      this.invalidate("roomOptions", "Add at least one PG room or PG sharing option.");
+    }
+  }
 });
 
 propertySchema.index({ location: "2dsphere" });

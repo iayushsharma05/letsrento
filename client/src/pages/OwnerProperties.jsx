@@ -8,6 +8,15 @@ import PropertyPhotos from "../components/PropertyPhotos";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
+const pgSharingTypes = [
+  { value: "single", label: "Single sharing" },
+  { value: "double", label: "Double sharing" },
+  { value: "triple", label: "Three sharing" },
+  { value: "quadruple", label: "Four sharing" },
+];
+const pgRoomCapacities = [3, 4];
+const emptyPgCapacities = pgRoomCapacities.map((capacity) => ({ capacity, totalRooms: "" }));
+const emptyPgSharingRates = pgSharingTypes.map(({ value: sharing }) => ({ sharing, rent: "" }));
 
 export const propertyAmenities = [
   { label: "Wi-Fi", icon: "bi-wifi" },
@@ -55,6 +64,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
   const [bookingOfflineId, setBookingOfflineId] = useState("");
   const [previews, setPreviews] = useState([]);
   const [form, setForm] = useState(emptyForm);
+  const [pgCapacities, setPgCapacities] = useState(emptyPgCapacities);
+  const [pgSharingRates, setPgSharingRates] = useState(emptyPgSharingRates);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [createdPropertyId, setCreatedPropertyId] = useState("");
   const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
@@ -224,8 +235,26 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       toast.dismiss("publish-property");
       const payload = new FormData();
       Object.entries(form).forEach(([key, value]) => {
+        if (form.propertyType === "PG" && key === "rent") return;
         if (value || !["availableFrom", "securityDeposit"].includes(key)) payload.append(key, value);
       });
+      if (form.propertyType === "PG") {
+        const activeCapacities = pgCapacities.filter((room) => Number(room.totalRooms) > 0);
+        if (!activeCapacities.length || pgSharingRates.some((option) => !Number(option.rent) || Number(option.rent) < 1)) {
+          setPublishing(false);
+          return toast.error("Add at least one 3- or 4-person PG room and enter all four sharing rents.");
+        }
+        payload.append("roomCapacities", JSON.stringify(activeCapacities.map((room) => ({
+          ...room,
+          capacity: Number(room.capacity),
+          totalRooms: Number(room.totalRooms),
+        }))));
+        payload.append("sharingRates", JSON.stringify(pgSharingRates.map((option) => ({
+          ...option,
+          rent: Number(option.rent),
+        }))));
+        payload.append("rent", String(Math.min(...pgSharingRates.map((option) => Number(option.rent)))));
+      }
       payload.append("bedrooms", form.configuration === "1RK" ? "1" : form.configuration.slice(0, 1));
       payload.append("latitude", location.latitude);
       payload.append("longitude", location.longitude);
@@ -237,6 +266,8 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       setCreatedPropertyId(property.propertyId || property._id);
       setFiles([]);
       setForm(emptyForm);
+      setPgCapacities(emptyPgCapacities);
+      setPgSharingRates(emptyPgSharingRates);
       setLocation({ latitude: "", longitude: "", locality: "", pinCode: "", label: "" });
       setLocationQuery("");
       setSelectedAmenities([]);
@@ -265,12 +296,28 @@ export const OwnerProperties = ({ mode = "listings" }) => {
             ))}
           </div>
         </fieldset>
+        {form.propertyType === "PG" ? (
+          <fieldset className="listing-choice-fieldset">
+            <legend>Physical rooms and their capacity</legend>
+            <p className="small text-secondary">Enter how many rooms can hold 3 or 4 people. Availability will be reduced by the number of rooms a confirmed renter group needs.</p>
+            {pgCapacities.map(({ capacity }) => {
+              const room = pgCapacities.find((item) => item.capacity === capacity);
+              return <label key={capacity}>{capacity}-person room count<input type="number" min="0" step="1" value={room.totalRooms} onChange={(event) => setPgCapacities((current) => current.map((item) => item.capacity === capacity ? { ...item, totalRooms: event.target.value } : item))} /></label>;
+            })}
+            <p className="small text-secondary mt-3 mb-2">Set the monthly rent for one room under each sharing arrangement.</p>
+            {pgSharingTypes.map(({ value, label }) => {
+              const option = pgSharingRates.find((item) => item.sharing === value);
+              return <label key={value}>{label} rent / room / month (₹)<input type="number" min="1" step="1" value={option.rent} onChange={(event) => setPgSharingRates((current) => current.map((item) => item.sharing === value ? { ...item, rent: event.target.value } : item))} /></label>;
+            })}
+          </fieldset>
+        ) : (
         <label>
           Room configuration
           <select required name="configuration" value={form.configuration} onChange={update}>
             {["1RK", "1BHK", "2BHK", "3BHK", "4BHK"].map((configuration) => <option key={configuration} value={configuration}>{configuration}</option>)}
           </select>
         </label>
+        )}
         <label>
           City
           <input required name="city" value={form.city} onChange={update} placeholder="Mumbai" />
@@ -280,7 +327,7 @@ export const OwnerProperties = ({ mode = "listings" }) => {
           <input required name="address" value={form.address} onChange={update} placeholder="Street, area, city" />
         </label>
         <div className="form-row">
-          <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={update} /></label>
+          {form.propertyType !== "PG" && <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={update} /></label>}
           <label>Bathrooms<input required min="0" type="number" name="bathrooms" value={form.bathrooms} onChange={update} /></label>
         </div>
         <div className="form-row">
@@ -382,14 +429,18 @@ export const OwnerProperties = ({ mode = "listings" }) => {
       </div>
       <span className="property-city">{form.city || "Your city"}</span>
       <h3>{form.title || "Property title"}</h3>
-      <p className="listing-preview-config">{form.propertyType} · {form.configuration}</p>
+      <p className="listing-preview-config">{form.propertyType}{form.propertyType !== "PG" ? ` · ${form.configuration}` : ""}</p>
       <p className="listing-preview-address"><i className="bi bi-geo-alt me-1" />{form.address || "Property address"}</p>
       <div className="property-facts">
-        <span>{form.configuration}</span>
+        {form.propertyType === "PG"
+          ? pgCapacities.filter((room) => Number(room.totalRooms) > 0).map((room) => <span key={room.capacity}>{room.totalRooms} rooms · capacity {room.capacity}</span>)
+          : <span>{form.configuration}</span>}
         <span>{form.bathrooms || "–"} Bathrooms</span>
         <span>{Number(form.securityDeposit) ? `₹${Number(form.securityDeposit).toLocaleString("en-IN")} deposit` : "No deposit"}</span>
         <span>{form.availableFrom ? `From ${new Date(`${form.availableFrom}T00:00:00`).toLocaleDateString("en-IN")}` : "Move-in immediately"}</span>
-        <strong>{form.rent ? `₹${Number(form.rent).toLocaleString("en-IN")} / month` : "Monthly rent"}</strong>
+        {form.propertyType === "PG"
+          ? pgSharingRates.filter((option) => Number(option.rent) > 0).map((option) => <strong key={option.sharing}>{pgSharingTypes.find((type) => type.value === option.sharing)?.label}: ₹{Number(option.rent).toLocaleString("en-IN")} / room / month</strong>)
+          : <strong>{form.rent ? `₹${Number(form.rent).toLocaleString("en-IN")} / month` : "Monthly rent"}</strong>}
       </div>
       <p className="listing-preview-description">{form.description || "Your property description will appear here."}</p>
       {selectedAmenities.length > 0 && <div className="property-highlight-pills">{selectedAmenities.map((amenity) => <span key={amenity}>{amenity}</span>)}</div>}
@@ -460,6 +511,9 @@ export const OwnerProperties = ({ mode = "listings" }) => {
                   </div>
                   <p>{property.city} · {property.configuration || `${property.bedrooms} bedrooms`} · {property.bathrooms} bathrooms</p>
                   <div className="my-property-facts">
+                    {property.propertyType === "PG" && property.roomCapacities?.map((room) => (
+                      <span key={room.capacity}>{room.availableRooms}/{room.totalRooms} rooms available · capacity {room.capacity}</span>
+                    ))}
                     <span><i className="bi bi-shield-check" /> Deposit ₹{Number(property.securityDeposit || 0).toLocaleString("en-IN")}</span>
                     <span><i className="bi bi-calendar-event" /> {property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Available immediately"}</span>
                     {property.propertyId && <span><i className="bi bi-hash" /> {property.propertyId}</span>}

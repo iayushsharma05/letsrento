@@ -3,6 +3,7 @@ const Deal = require("../models/Deal");
 const Property = require("../models/Property");
 const User = require("../models/User");
 const notifyUser = require("../services/notification.service");
+const { roomsRequired } = require("../utils/pgInventory");
 
 const getDeal = async (req, res) => {
   const { userId } = req.auth;
@@ -43,6 +44,9 @@ const listMyOrders = async (req, res) => {
         id: deal._id,
         status: deal.status,
         offerAmount: deal.offerAmount,
+        sharingType: deal.sharingType,
+        roomCapacity: deal.roomCapacity,
+        roomsRequested: deal.roomsRequested,
         moveInDate: deal.moveInDate,
         updatedAt: deal.updatedAt,
         propertyId: property._id,
@@ -118,20 +122,46 @@ const createOffer = async (req, res) => {
     if (moveInDate && Number.isNaN(moveInDate.getTime())) {
       return res.status(400).json({ success: false, message: "Enter a valid move-in date." });
     }
+    let sharingType;
+    let roomCapacity;
+    let roomsRequested;
+    if (property.propertyType === "PG") {
+      sharingType = req.body.sharingType;
+      if (property.roomCapacities?.length) {
+        roomCapacity = Number(req.body.roomCapacity);
+        roomsRequested = roomsRequired(sharingType, roomCapacity);
+        const capacity = property.roomCapacities.find((room) => room.capacity === roomCapacity);
+        const rate = property.sharingRates.find((option) => option.sharing === sharingType);
+        if (!rate || !capacity || !roomsRequested || capacity.availableRooms < roomsRequested) {
+          return res.status(409).json({ success: false, message: "Choose a sharing and room capacity with enough rooms available." });
+        }
+      } else {
+        const option = property.roomOptions.find((room) => room.sharing === sharingType);
+        if (!option || option.availableRooms < 1) {
+          return res.status(409).json({ success: false, message: "Choose a PG sharing option that still has rooms available." });
+        }
+      }
+    }
 
+    const offerUpdate = {
+      $set: {
+        offerAmount,
+        ...(sharingType ? { sharingType } : {}),
+        ...(roomCapacity ? { roomCapacity, roomsRequested } : {}),
+        moveInDate: moveInDate || null,
+        offerNote: String(req.body.offerNote || "").trim(),
+        offerCreatedBy: renter,
+        ownerAccepted: false,
+        renterAccepted: false,
+        status: "pending",
+      },
+    };
+    if (!sharingType) {
+      offerUpdate.$unset = { sharingType: "", roomCapacity: "", roomsRequested: "" };
+    }
     const deal = await Deal.findOneAndUpdate(
       { property: property._id, renter },
-      {
-        $set: {
-          offerAmount,
-          moveInDate: moveInDate || null,
-          offerNote: String(req.body.offerNote || "").trim(),
-          offerCreatedBy: renter,
-          ownerAccepted: false,
-          renterAccepted: false,
-          status: "pending",
-        },
-      },
+      offerUpdate,
       { upsert: true, returnDocument: "after", runValidators: true }
     );
     const notificationCreated = await notifyUser({
@@ -170,6 +200,17 @@ const acceptOffer = async (req, res) => {
     }
     if (!property.isAvailable) {
       return res.status(409).json({ success: false, message: "This property is no longer available." });
+    }
+    if (property.propertyType === "PG" && deal.roomCapacity) {
+      const roomOption = property.roomCapacities.find((option) => option.capacity === deal.roomCapacity);
+      if (!roomOption || roomOption.availableRooms < deal.roomsRequested) {
+        return res.status(409).json({ success: false, message: "That room capacity is no longer available. Ask the owner about another option." });
+      }
+    } else if (property.propertyType === "PG") {
+      const roomOption = property.roomOptions.find((option) => option.sharing === deal.sharingType);
+      if (!roomOption || roomOption.availableRooms < 1) {
+        return res.status(409).json({ success: false, message: "That PG sharing option is no longer available. Ask the owner about another option." });
+      }
     }
     const anotherAcceptedOffer = await Deal.exists({
       property: property._id,
@@ -254,17 +295,95 @@ const confirmDeal = async (req, res) => {
       return res.status(400).json({ success: false, message: "Wait for the owner to accept your offer before confirming." });
     }
 
-    const propertyUpdate = await Property.updateOne(
-      { _id: property._id, isAvailable: true },
-      { $set: { isAvailable: false, bookingStatus: "booked" } }
-    );
-    if (propertyUpdate.modifiedCount !== 1) {
-      return res.status(409).json({ success: false, message: "This property is no longer available." });
+    let pgRoomReserved = false;
+    let pgInventorySoldOut = false;
+    if (property.propertyType === "PG" && deal.roomCapacity) {
+      const reservation = await Property.updateOne(
+        {
+          _id: property._id,
+          isAvailable: true,
+          roomCapacities: { $elemMatch: { capacity: deal.roomCapacity, availableRooms: { $gte: deal.roomsRequested } } },
+        },
+        { $inc: { "roomCapacities.$.availableRooms": -deal.roomsRequested } }
+      );
+      if (reservation.modifiedCount !== 1) {
+        return res.status(409).json({ success: false, message: "Not enough rooms remain for this group size." });
+      }
+      pgRoomReserved = true;
+      const confirmation = await Deal.updateOne(
+        { _id: deal._id, status: "accepted", ownerAccepted: true },
+        { $set: { renterAccepted: true, status: "confirmed" } }
+      );
+      if (confirmation.modifiedCount !== 1) {
+        await Property.updateOne(
+          { _id: property._id, "roomCapacities.capacity": deal.roomCapacity },
+          { $inc: { "roomCapacities.$.availableRooms": deal.roomsRequested } }
+        );
+        return res.status(409).json({ success: false, message: "This offer has already been confirmed or changed." });
+      }
+      deal.renterAccepted = true;
+      deal.status = "confirmed";
+      const currentProperty = await Property.findById(property._id).select("roomCapacities");
+      const hasRoomsAvailable = currentProperty.roomCapacities.some((option) => option.availableRooms > 0);
+      if (!hasRoomsAvailable) {
+        pgInventorySoldOut = true;
+        await Property.updateOne(
+          { _id: property._id, isAvailable: true },
+          { $set: { isAvailable: false, bookingStatus: "booked" } }
+        );
+      }
+    } else if (property.propertyType === "PG") {
+      const reservation = await Property.updateOne(
+        {
+          _id: property._id,
+          isAvailable: true,
+          roomOptions: { $elemMatch: { sharing: deal.sharingType, availableRooms: { $gt: 0 } } },
+        },
+        { $inc: { "roomOptions.$.availableRooms": -1 } }
+      );
+      if (reservation.modifiedCount !== 1) {
+        return res.status(409).json({ success: false, message: "That PG sharing option is no longer available." });
+      }
+      pgRoomReserved = true;
+      const confirmation = await Deal.updateOne(
+        { _id: deal._id, status: "accepted", ownerAccepted: true },
+        { $set: { renterAccepted: true, status: "confirmed" } }
+      );
+      if (confirmation.modifiedCount !== 1) {
+        await Property.updateOne(
+          { _id: property._id, "roomOptions.sharing": deal.sharingType },
+          { $inc: { "roomOptions.$.availableRooms": 1 } }
+        );
+        return res.status(409).json({ success: false, message: "This offer has already been confirmed or changed." });
+      }
+      deal.renterAccepted = true;
+      deal.status = "confirmed";
+      const currentProperty = await Property.findById(property._id).select("roomOptions");
+      const hasRoomsAvailable = currentProperty.roomOptions.some((option) => option.availableRooms > 0);
+      if (!hasRoomsAvailable) {
+        pgInventorySoldOut = true;
+        await Property.updateOne(
+          { _id: property._id, isAvailable: true },
+          { $set: { isAvailable: false, bookingStatus: "booked" } }
+        );
+      }
+    } else {
+      const propertyUpdate = await Property.updateOne(
+        { _id: property._id, isAvailable: true },
+        { $set: { isAvailable: false, bookingStatus: "booked" } }
+      );
+      if (propertyUpdate.modifiedCount !== 1) {
+        return res.status(409).json({ success: false, message: "This property is no longer available." });
+      }
+      deal.renterAccepted = true;
+      deal.status = "confirmed";
+      try {
+        await deal.save();
+      } catch (error) {
+        await Property.updateOne({ _id: property._id, bookingStatus: "booked" }, { $set: { isAvailable: true }, $unset: { bookingStatus: "" } });
+        throw error;
+      }
     }
-
-    deal.renterAccepted = true;
-    deal.status = "confirmed";
-    await deal.save();
     let notificationWarning;
     try {
       const [notificationCreated, messageSenders, messageRecipients, otherOffers] = await Promise.all([
@@ -275,9 +394,15 @@ const confirmDeal = async (req, res) => {
           type: "deal_confirmed",
           text: "The renter confirmed the accepted offer. The deal is finalized.",
         }),
-        Message.distinct("sender", { property: property._id, sender: { $nin: [property.owner, renter] } }),
-        Message.distinct("recipient", { property: property._id, recipient: { $nin: [property.owner, renter] } }),
-        Deal.distinct("renter", { property: property._id, renter: { $ne: renter }, status: { $in: ["pending", "accepted"] } }),
+        pgRoomReserved && !pgInventorySoldOut
+          ? Promise.resolve([])
+          : Message.distinct("sender", { property: property._id, sender: { $nin: [property.owner, renter] } }),
+        pgRoomReserved && !pgInventorySoldOut
+          ? Promise.resolve([])
+          : Message.distinct("recipient", { property: property._id, recipient: { $nin: [property.owner, renter] } }),
+        pgRoomReserved && !pgInventorySoldOut
+          ? Promise.resolve([])
+          : Deal.distinct("renter", { property: property._id, renter: { $ne: renter }, status: { $in: ["pending", "accepted"] } }),
       ]);
       const otherInterestedUsers = [...new Set([...messageSenders, ...messageRecipients, ...otherOffers].map(String))]
         .filter((userId) => userId !== String(property.owner) && userId !== String(renter));

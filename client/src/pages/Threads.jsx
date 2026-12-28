@@ -61,7 +61,12 @@ export function DealRow({ order }) {
     {order.image ? <img className="deal-cover" src={order.image} alt="" /> : <span className="deal-cover"><i className="bi bi-houses" /></span>}
     <span className="lr-copy">
       <strong>{order.propertyTitle}</strong>
-      <span>{nameOf(order.participant)} {order.participant?.isPhoneVerified && <VerifiedBadge />} · {rent(order.offerAmount)}/mo</span>
+      <span>
+        {nameOf(order.participant)} {order.participant?.isPhoneVerified && <VerifiedBadge />} ·
+        {order.sharingType && ` ${({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[order.sharingType]} sharing`}
+        {order.roomCapacity && ` · ${order.roomsRequested} ${order.roomCapacity}-person room(s)`}
+        {` · ${rent(order.offerAmount)}/mo`}
+      </span>
       {order.moveInDate && <span>Move-in · {moveDate(order.moveInDate)}</span>}
     </span>
     <span className={"lr-tag " + order.status}>{status}</span>

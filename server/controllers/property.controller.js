@@ -4,6 +4,11 @@ const Message = require("../models/Message");
 const Property = require("../models/Property");
 const User = require("../models/User");
 const notifyUser = require("../services/notification.service");
+const {
+  readRoomCapacities,
+  readSharingRates,
+  updateRoomCapacities,
+} = require("../utils/pgInventory");
 
 const publicLocationText = (property) => {
   const locality = property.locality?.trim();
@@ -149,6 +154,20 @@ const createProperty = async (req, res) => {
     const location = coordinatesValid ? { type: "Point", coordinates: [longitude, latitude] } : undefined;
     const propertyFields = { ...req.body };
     delete propertyFields.propertyId;
+    if (propertyFields.propertyType === "PG") {
+      try {
+        propertyFields.roomCapacities = readRoomCapacities(propertyFields.roomCapacities);
+        propertyFields.sharingRates = readSharingRates(propertyFields.sharingRates);
+        propertyFields.rent = Math.min(...propertyFields.sharingRates.map((option) => option.rent));
+        delete propertyFields.roomOptions;
+      } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+    } else {
+      delete propertyFields.roomCapacities;
+      delete propertyFields.sharingRates;
+      delete propertyFields.roomOptions;
+    }
     const amenities = req.body.amenities == null ? [] : [].concat(req.body.amenities);
     const property = await Property.create({ ...propertyFields, owner, amenities, images: req.files?.map((file) => file.path) || [], location });
     res.status(201).json({ success: true, message: "Property listed successfully.", property });
@@ -181,6 +200,42 @@ const updateProperty = async (req, res) => {
     editableFields.forEach((field) => {
       if (Object.prototype.hasOwnProperty.call(req.body, field)) updates[field] = req.body[field];
     });
+    const targetPropertyType = updates.propertyType || property.propertyType;
+    if (targetPropertyType === "PG" && Object.prototype.hasOwnProperty.call(req.body, "roomCapacities")) {
+      try {
+        if (!property.roomCapacities?.length && property.roomOptions?.some((option) => option.totalRooms > option.availableRooms)) {
+          return res.status(409).json({ success: false, message: "This older PG listing has confirmed bookings. Contact support before changing its inventory." });
+        }
+        if (!property.roomCapacities?.length && await Deal.exists({
+          property: property._id,
+          status: { $in: ["pending", "accepted"] },
+          roomCapacity: { $exists: false },
+        })) {
+          return res.status(409).json({ success: false, message: "Resolve existing offers on this older PG listing before changing its inventory." });
+        }
+        updates.roomCapacities = updateRoomCapacities(req.body.roomCapacities, property.roomCapacities || []);
+        updates.sharingRates = readSharingRates(req.body.sharingRates);
+        updates.rent = Math.min(...updates.sharingRates.map((option) => option.rent));
+        if (property.bookingStatus !== "booked_offline") {
+          const roomsAvailable = updates.roomCapacities.reduce((sum, option) => sum + option.availableRooms, 0);
+          updates.isAvailable = roomsAvailable > 0;
+          if (roomsAvailable > 0) updates.bookingStatus = undefined;
+          else updates.bookingStatus = "booked";
+        }
+      } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+    } else if (property.propertyType === "PG" && targetPropertyType !== "PG") {
+      if (
+        (property.roomCapacities || []).some((option) => option.totalRooms > option.availableRooms)
+        || (property.roomOptions || []).some((option) => option.totalRooms > option.availableRooms)
+      ) {
+        return res.status(409).json({ success: false, message: "A PG with confirmed room bookings cannot be changed to another property type." });
+      }
+      updates.roomCapacities = [];
+      updates.sharingRates = [];
+      updates.roomOptions = [];
+    }
     if (Object.prototype.hasOwnProperty.call(req.body, "amenities")) {
       updates.amenities = req.body.amenities == null ? [] : [].concat(req.body.amenities);
     }
@@ -210,13 +265,21 @@ const updateProperty = async (req, res) => {
       if (numericFields.has(field)) return Number(currentValue) !== Number(value);
       if (Array.isArray(value)) return JSON.stringify(currentValue || []) !== JSON.stringify(value);
       if (field === "location") return JSON.stringify(currentValue?.toObject?.() || currentValue) !== JSON.stringify(value);
+      if (["roomOptions", "roomCapacities", "sharingRates"].includes(field)) return JSON.stringify(currentValue || []) !== JSON.stringify(value || []);
+      if (field === "isAvailable" || field === "bookingStatus") return currentValue !== value;
       return String(currentValue ?? "") !== String(value ?? "");
     });
     if (!hasChanges) return res.json({ success: true, property, notifiedCount: 0, noChanges: true });
 
+    const updatePayload = { $set: { ...updates }, $unset: {} };
+    if (Object.prototype.hasOwnProperty.call(updates, "bookingStatus") && updates.bookingStatus === undefined) {
+      delete updatePayload.$set.bookingStatus;
+      updatePayload.$unset.bookingStatus = "";
+    }
+    if (!Object.keys(updatePayload.$unset).length) delete updatePayload.$unset;
     const updatedProperty = await Property.findByIdAndUpdate(
       property._id,
-      { $set: updates },
+      updatePayload,
       { returnDocument: "after", runValidators: true }
     );
 
@@ -263,15 +326,35 @@ const repostProperty = async (req, res) => {
       return res.status(403).json({ success: false, message: "Switch to owner mode before reposting a property." });
     }
 
+    const ownedProperty = await Property.findOne({ _id: req.params.id, owner })
+      .select("isAvailable propertyType roomCapacities roomOptions");
+    if (!ownedProperty) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+    if (ownedProperty.isAvailable) return res.status(409).json({ success: false, message: "This property is already available." });
+    const hasCapacityInventory = ownedProperty.roomCapacities?.length > 0;
+    const hasLegacyInventory = !hasCapacityInventory && ownedProperty.propertyType === "PG";
+    if (
+      (hasCapacityInventory && !ownedProperty.roomCapacities.some((room) => room.availableRooms > 0))
+      || (hasLegacyInventory && !(ownedProperty.roomOptions || []).some((option) => option.availableRooms > 0))
+    ) {
+      return res.status(409).json({ success: false, message: "Add available PG rooms in Edit listing before reposting." });
+    }
+
     const property = await Property.findOneAndUpdate(
-      { _id: req.params.id, owner, isAvailable: false },
+      {
+        _id: req.params.id,
+        owner,
+        isAvailable: false,
+        ...(hasCapacityInventory
+          ? { roomCapacities: { $elemMatch: { availableRooms: { $gt: 0 } } } }
+          : hasLegacyInventory
+            ? { roomOptions: { $elemMatch: { availableRooms: { $gt: 0 } } } }
+            : {}),
+      },
       { $set: { isAvailable: true }, $unset: { bookingStatus: "" } },
       { returnDocument: "after" }
     );
     if (!property) {
-      const ownedProperty = await Property.findOne({ _id: req.params.id, owner }).select("isAvailable");
-      if (!ownedProperty) return res.status(404).json({ success: false, message: "Property not found in your listings." });
-      return res.status(409).json({ success: false, message: "This property is already available." });
+      return res.status(409).json({ success: false, message: "This property changed while you were reposting it. Refresh and try again." });
     }
 
     let notificationWarning;

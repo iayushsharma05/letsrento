@@ -25,7 +25,9 @@ function preview(message) {
 const conversation = async (req, res) => {
   try {
     const { userId } = req.auth;
-    const property = await Property.findById(req.params.propertyId).select("title owner images").lean();
+    const property = await Property.findById(req.params.propertyId)
+      .select("title owner images propertyType roomCapacities sharingRates roomOptions")
+      .lean();
     if (!property) return res.status(404).json({ success: false, message: "Property not found." });
     const isOwner = String(property.owner) === userId;
     const other = isOwner ? req.query.participant : property.owner;
@@ -51,7 +53,16 @@ const conversation = async (req, res) => {
       : undefined;
     res.json({
       success: true,
-      property: { id: property._id, title: property.title, owner: property.owner, image: property.images?.[0] },
+      property: {
+        id: property._id,
+        title: property.title,
+        owner: property.owner,
+        image: property.images?.[0],
+        propertyType: property.propertyType,
+        roomCapacities: property.roomCapacities,
+        sharingRates: property.sharingRates,
+        roomOptions: property.roomOptions,
+      },
       participant, messages: messages.map((message) => publicMessage(message, readMessageText(message))),
     });
   } catch {

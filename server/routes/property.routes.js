@@ -2,6 +2,7 @@ const router = require("express").Router();
 const multer = require("multer");
 const { v2: cloudinary } = require("cloudinary");
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
+const cloudinaryUploadError = require("../utils/cloudinaryUploadError");
 const {
   listProperties,
   getProperty,
@@ -57,10 +58,8 @@ const upload = multer({
 const uploadImages = (req, res, next) => {
   upload.array("images", 5)(req, res, (error) => {
     if (error) {
-      const message = error.code === "LIMIT_FILE_SIZE" ? "Each photo must be under 5 MB."
-        : error.code === "LIMIT_UNEXPECTED_FILE" ? "Choose up to five property photos."
-          : error.message || "Could not upload your photos. Please try again.";
-      return res.status(400).json({ success: false, message });
+      const uploadError = cloudinaryUploadError(error);
+      return res.status(uploadError.status).json({ success: false, message: uploadError.message });
     }
     if (!req.files?.length) return res.status(400).json({ success: false, message: "Add at least one property photo." });
     return next();

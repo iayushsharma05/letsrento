@@ -6,6 +6,14 @@ import { propertyAmenities } from "./OwnerProperties";
 import { BusyLabel, SkeletonForm } from "../components/LoadingStates";
 
 const propertyTypes = ["Home", "PG", "Flat", "Independent House", "Apartment", "Hostel", "Private Room", "Shared Room", "Studio Apartment", "Villa"];
+const pgSharingTypes = [
+  { value: "single", label: "Single sharing" },
+  { value: "double", label: "Double sharing" },
+  { value: "triple", label: "Three sharing" },
+  { value: "quadruple", label: "Four sharing" },
+];
+const emptyPgCapacities = [3, 4].map((capacity) => ({ capacity, totalRooms: "" }));
+const emptyPgSharingRates = pgSharingTypes.map(({ value: sharing }) => ({ sharing, rent: "" }));
 
 const EditProperty = () => {
   const { propertyId } = useParams();
@@ -33,6 +41,15 @@ const EditProperty = () => {
           availableFrom: property.availableFrom ? new Date(property.availableFrom).toISOString().slice(0, 10) : "",
           description: property.description || "",
           amenities: property.amenities || [],
+          roomCapacities: emptyPgCapacities.map((room) => {
+            const existing = property.roomCapacities?.find((item) => item.capacity === room.capacity);
+            return existing ? { ...room, totalRooms: String(existing.totalRooms) } : room;
+          }),
+          sharingRates: emptyPgSharingRates.map((option) => {
+            const existing = property.sharingRates?.find((item) => item.sharing === option.sharing)
+              || property.roomOptions?.find((item) => item.sharing === option.sharing);
+            return existing ? { ...option, rent: String(existing.rent) } : option;
+          }),
         });
       })
       .catch(() => {
@@ -69,6 +86,19 @@ const EditProperty = () => {
         bedrooms: form.configuration === "1RK" ? 1 : Number(form.configuration.slice(0, 1)),
         availableFrom: form.availableFrom || null,
       };
+      if (form.propertyType === "PG") {
+        const activeCapacities = form.roomCapacities.filter((room) => Number(room.totalRooms) > 0);
+        if (!activeCapacities.length || form.sharingRates.some((option) => !Number(option.rent) || Number(option.rent) < 1)) {
+          toast.error("Add at least one 3- or 4-person PG room and enter all four sharing rents.");
+          return;
+        }
+        payload.roomCapacities = activeCapacities.map((room) => ({
+          capacity: Number(room.capacity),
+          totalRooms: Number(room.totalRooms),
+        }));
+        payload.sharingRates = form.sharingRates.map((option) => ({ ...option, rent: Number(option.rent) }));
+        payload.rent = Math.min(...payload.sharingRates.map((option) => option.rent));
+      }
       const response = await updateProperty(propertyId, payload);
       if (response.noChanges) toast("No property details changed.");
       else if (response.notificationWarning) toast.error(response.notificationWarning);
@@ -101,14 +131,24 @@ const EditProperty = () => {
             <label>Property title<input required name="title" value={form.title} onChange={updateField} /></label>
             <div className="form-row">
               <label>Property type<select name="propertyType" value={form.propertyType} onChange={updateField}>{propertyTypes.map((item) => <option key={item}>{item}</option>)}</select></label>
-              <label>Configuration<select name="configuration" value={form.configuration} onChange={updateField}>{["1RK", "1BHK", "2BHK", "3BHK", "4BHK"].map((item) => <option key={item}>{item}</option>)}</select></label>
+              {form.propertyType !== "PG" && <label>Configuration<select name="configuration" value={form.configuration} onChange={updateField}>{["1RK", "1BHK", "2BHK", "3BHK", "4BHK"].map((item) => <option key={item}>{item}</option>)}</select></label>}
             </div>
+            {form.propertyType === "PG" && <fieldset className="listing-choice-fieldset">
+              <legend>Physical rooms and their capacity</legend>
+              <p className="small text-secondary">Confirmed renter groups reserve enough physical rooms for their selected sharing arrangement. Do not reduce a room count below confirmed bookings.</p>
+              {form.roomCapacities.map((room) => <label key={room.capacity}>{room.capacity}-person room count<input type="number" min="0" step="1" value={room.totalRooms} onChange={(event) => setForm((current) => ({ ...current, roomCapacities: current.roomCapacities.map((item) => item.capacity === room.capacity ? { ...item, totalRooms: event.target.value } : item) }))} /></label>)}
+              <p className="small text-secondary mt-3 mb-2">Monthly rent per room, based on the number of people sharing.</p>
+              {pgSharingTypes.map(({ value, label }) => {
+                const option = form.sharingRates.find((room) => room.sharing === value);
+                return <label key={value}>{label} rent / room / month (₹)<input type="number" min="1" step="1" value={option.rent} onChange={(event) => setForm((current) => ({ ...current, sharingRates: current.sharingRates.map((room) => room.sharing === value ? { ...room, rent: event.target.value } : room) }))} /></label>;
+              })}
+            </fieldset>}
             <div className="form-row">
               <label>City<input required name="city" value={form.city} onChange={updateField} /></label>
               <label>Property address<input required name="address" value={form.address} onChange={updateField} /></label>
             </div>
             <div className="form-row">
-              <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={updateField} /></label>
+              {form.propertyType !== "PG" && <label>Monthly rent<input required min="0" type="number" name="rent" value={form.rent} onChange={updateField} /></label>}
               <label>Security deposit<input min="0" type="number" name="securityDeposit" value={form.securityDeposit} onChange={updateField} /></label>
             </div>
             <div className="form-row">

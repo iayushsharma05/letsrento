@@ -72,7 +72,7 @@ const PropertyDetails = () => {
     ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(exactLocationText)}`;
   const features = [
-    { icon: "bi-door-open", value: property.configuration || `${property.bedrooms} Bed`, label: "Configuration" },
+    { icon: "bi-door-open", value: property.propertyType === "PG" ? "PG rooms" : property.configuration || `${property.bedrooms} Bed`, label: "Configuration" },
     { icon: "bi-droplet", value: `${property.bathrooms} Bath`, label: "Bathrooms" },
     { icon: "bi-lamp", value: property.furnishing || "Unfurnished", label: "Furnishing" },
     { icon: "bi-calendar-check", value: property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Immediately", label: "Available from" },
@@ -125,6 +125,29 @@ const PropertyDetails = () => {
               </div>
             </section>
 
+            {property.propertyType === "PG" && property.roomCapacities?.length > 0 && (
+              <section className="property-detail-section" aria-label="PG room availability">
+                <h2>PG rooms and sharing rents</h2>
+                <p className="property-section-subtitle">Room counts update after a renter group confirms a deal</p>
+                <div className="property-highlight-pills">
+                  {property.roomCapacities.map((room) => <span key={room.capacity}>{room.capacity}-person rooms · {room.availableRooms} of {room.totalRooms} available</span>)}
+                  {property.sharingRates?.map((option) => (
+                    <span key={option.sharing}>
+                      {({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")} / room / month
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
+            {property.propertyType === "PG" && !property.roomCapacities?.length && property.roomOptions?.length > 0 && (
+              <section className="property-detail-section" aria-label="PG room availability">
+                <h2>PG sharing options</h2>
+                <div className="property-highlight-pills">
+                  {property.roomOptions.map((option) => <span key={option.sharing}>{({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")}/month · {option.availableRooms} available</span>)}
+                </div>
+              </section>
+            )}
+
             {property.amenities?.length > 0 && (
               <section className="property-detail-section" aria-label="Amenities and features">
                 <h2>Amenities &amp; features</h2>
@@ -145,7 +168,7 @@ const PropertyDetails = () => {
               <p className="property-section-subtitle">Details provided by the owner</p>
               <dl>
                 <div><dt>Property type</dt><dd>{property.propertyType || "Rental home"}</dd></div>
-                <div><dt>Configuration</dt><dd>{property.configuration || `${property.bedrooms} Bedrooms`}</dd></div>
+                <div><dt>Configuration</dt><dd>{property.propertyType === "PG" ? "Paying guest" : property.configuration || `${property.bedrooms} Bedrooms`}</dd></div>
                 <div><dt>Bathrooms</dt><dd>{property.bathrooms}</dd></div>
                 {property.furnishing && <div><dt>Furnishing</dt><dd>{property.furnishing}</dd></div>}
                 {property.sizeSqFt && <div><dt>Area</dt><dd>{property.sizeSqFt} sq. ft.</dd></div>}
@@ -176,7 +199,7 @@ const PropertyDetails = () => {
           <aside className="property-contact-column">
             <section className="property-contact-card">
               <div className="property-rent">
-                ₹{Number(property.rent).toLocaleString("en-IN")} <small>/ month</small>
+                {property.propertyType === "PG" ? "From " : ""}₹{Number(property.rent).toLocaleString("en-IN")} <small>/ month</small>
               </div>
               <div className="property-rent-meta">
                 <div><span>Deposit</span><strong>{property.securityDeposit > 0 ? `₹${Number(property.securityDeposit).toLocaleString("en-IN")}` : "—"}</strong></div>
