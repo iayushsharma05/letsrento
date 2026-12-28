@@ -328,6 +328,7 @@
 .property-section-subtitle { margin: .25rem 0 .8rem; color: var(--muted); font-size: .78rem; }
 .property-highlight-pills { display: flex; flex-wrap: wrap; gap: .5rem; }
 .property-highlight-pills span { padding: .45rem .65rem; color: var(--primary); background: var(--seafoam); border: 1px solid var(--teal-line); border-radius: .5rem; font-size: .78rem; }
+.property-highlight-pills .pg-room-type-photo { display: block; width: 100%; max-width: 180px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .4rem; margin-top: .4rem; }
 .property-detail-description { margin: .65rem 0 0; color: var(--muted); font-size: .88rem; line-height: 1.7; white-space: pre-wrap; }
 .property-specifications dl { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 1.2rem; margin: .75rem 0 0; }
 .property-specifications dl > div { display: flex; justify-content: space-between; gap: .75rem; padding: .65rem 0; border-bottom: 1px dashed var(--line); font-size: .8rem; }

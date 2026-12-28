@@ -56,7 +56,8 @@ export function ThreadRow({ item }) {
 export function DealRow({ order }) {
   const status = order.status === "confirmed" ? "Confirmed" : order.status === "pending"
     ? (order.isOwner ? "Review offer" : "Offer sent")
-    : (order.isOwner ? "Awaiting tenant" : "Confirm offer");
+    : order.status === "cancelled" ? "Cancelled"
+      : (order.isOwner ? "Awaiting tenant" : "Confirm offer");
   return <Link className="lr-row deal-row" to={chatPath(order.propertyId, order.participant?._id)}>
     {order.image ? <img className="deal-cover" src={order.image} alt="" /> : <span className="deal-cover"><i className="bi bi-houses" /></span>}
     <span className="lr-copy">
@@ -65,8 +66,12 @@ export function DealRow({ order }) {
         {nameOf(order.participant)} {order.participant?.isPhoneVerified && <VerifiedBadge />} ·
         {order.sharingType && ` ${({ single: "Single", double: "Double", triple: "Three", quadruple: "Four" })[order.sharingType]} sharing`}
         {order.roomCapacity && ` · ${order.inventoryMode === "shared_slot" ? `${order.roomCapacity}-person room` : `${order.roomsRequested} ${order.roomCapacity}-person room(s)`}`}
+        {order.roomNumber && ` · Room ${order.roomNumber}, bed ${order.bedNumber}`}
         {` · ${rent(order.offerAmount)}/mo`}
       </span>
+      {order.confirmedAt && <span>Booked · {moveDate(order.confirmedAt)}</span>}
+      {order.cancelledAt && <span>Cancelled · {moveDate(order.cancelledAt)}</span>}
+      {order.status === "pending" && order.createdAt && <span>Offer created · {moveDate(order.createdAt)}</span>}
       {order.moveInDate && <span>Move-in · {moveDate(order.moveInDate)}</span>}
     </span>
     <span className={"lr-tag " + order.status}>{status}</span>

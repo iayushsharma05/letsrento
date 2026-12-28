@@ -1,6 +1,6 @@
 const router = require("express").Router();
 const authenticate = require("../middleware/auth.middleware");
-const { getDeal, listMyOrders, getConfirmedContacts, createOffer, acceptOffer, rejectOffer, confirmDeal } = require("../controllers/deal.controller");
+const { getDeal, listMyOrders, getConfirmedContacts, createOffer, acceptOffer, rejectOffer, confirmDeal, cancelDeal } = require("../controllers/deal.controller");
 router.get("/orders", authenticate, listMyOrders);
 router.get("/:propertyId/contacts", authenticate, getConfirmedContacts);
 router.get("/:propertyId", authenticate, getDeal);
@@ -8,4 +8,5 @@ router.post("/:propertyId/offer", authenticate, createOffer);
 router.post("/:propertyId/accept", authenticate, acceptOffer);
 router.post("/:propertyId/reject", authenticate, rejectOffer);
 router.post("/:propertyId/confirm", authenticate, confirmDeal);
+router.post("/:propertyId/cancel", authenticate, cancelDeal);
 module.exports = router;

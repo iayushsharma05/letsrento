@@ -9,6 +9,12 @@ import { useAuth } from "../context/AuthContext";
 
 const propertyTypes = ["Any", "Home", "PG", "Flat"];
 const configurations = ["Any BHK", "1RK", "1BHK", "2BHK", "3BHK", "4BHK"];
+const sharingTypes = [
+  { value: "single", label: "Single sharing" },
+  { value: "double", label: "Double sharing" },
+  { value: "triple", label: "Triple sharing" },
+  { value: "quadruple", label: "Four sharing" },
+];
 const nearbyRadiusKm = 25;
 const imageSource = (property) => property.images?.[0] || null;
 
@@ -27,6 +33,11 @@ export const BrowseProperties = () => {
   const [configuration, setConfiguration] = useState("Any BHK");
   const [minRent, setMinRent] = useState("");
   const [maxRent, setMaxRent] = useState("");
+  const [sharingType, setSharingType] = useState("");
+  const [availableBedsOnly, setAvailableBedsOnly] = useState(false);
+  const [airConditioning, setAirConditioning] = useState(false);
+  const [wifi, setWifi] = useState(false);
+  const [foodAvailable, setFoodAvailable] = useState(false);
   const [nearby, setNearby] = useState(false);
   const [error, setError] = useState("");
   const filtersRef = useRef({});
@@ -131,6 +142,11 @@ export const BrowseProperties = () => {
       ...(configuration !== "Any BHK" && { configuration }),
       ...(minRent !== "" && { minRent }),
       ...(maxRent !== "" && { maxRent }),
+      ...(propertyType === "PG" && sharingType && { sharingType }),
+      ...(propertyType === "PG" && availableBedsOnly && { availableBedsOnly: "true" }),
+      ...(propertyType === "PG" && airConditioning && { airConditioning: "true" }),
+      ...(propertyType === "PG" && wifi && { wifi: "true" }),
+      ...(propertyType === "PG" && foodAvailable && { foodAvailable: "true" }),
     };
     if (nearMe) {
       setSearchValue("");
@@ -151,6 +167,11 @@ export const BrowseProperties = () => {
     setConfiguration("Any BHK");
     setMinRent("");
     setMaxRent("");
+    setSharingType("");
+    setAvailableBedsOnly(false);
+    setAirConditioning(false);
+    setWifi(false);
+    setFoodAvailable(false);
     browseNearby();
   };
 
@@ -196,6 +217,21 @@ export const BrowseProperties = () => {
               <span>Min budget</span>
               <input aria-label="Minimum monthly rent" type="number" min="0" value={minRent} onChange={(event) => setMinRent(event.target.value)} placeholder="₹ Any" />
             </label>
+            {propertyType === "PG" && <>
+              <label className="filter-select">
+                <span>Sharing type</span>
+                <select value={sharingType} onChange={(event) => setSharingType(event.target.value)}>
+                  <option value="">Any sharing</option>
+                  {sharingTypes.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <div className="d-flex flex-wrap gap-2 align-items-center">
+                <label className="form-check-label"><input className="form-check-input me-1" type="checkbox" checked={availableBedsOnly} onChange={(event) => setAvailableBedsOnly(event.target.checked)} />Available beds only</label>
+                <label className="form-check-label"><input className="form-check-input me-1" type="checkbox" checked={airConditioning} onChange={(event) => setAirConditioning(event.target.checked)} />AC</label>
+                <label className="form-check-label"><input className="form-check-input me-1" type="checkbox" checked={wifi} onChange={(event) => setWifi(event.target.checked)} />Wi-Fi</label>
+                <label className="form-check-label"><input className="form-check-input me-1" type="checkbox" checked={foodAvailable} onChange={(event) => setFoodAvailable(event.target.checked)} />Food</label>
+              </div>
+            </>}
             <label className="filter-budget">
               <span>Max budget</span>
               <input aria-label="Maximum monthly rent" type="number" min="0" value={maxRent} onChange={(event) => setMaxRent(event.target.value)} placeholder="₹ Any" />
@@ -241,6 +277,12 @@ export const BrowseProperties = () => {
                       </span>}
                     </p>
                     <div className="property-summary-facts">
+                      {property.roomTypes?.length > 0 && <>
+                        <span>{property.roomTypes.reduce((sum, type) => sum + type.availableBeds, 0)} beds available</span>
+                        {property.roomTypes.filter((type) => type.availableBeds > 0).map((type) => <span key={type.sharingType}>
+                          {sharingTypes.find((option) => option.value === type.sharingType)?.label}
+                        </span>)}
+                      </>}
                       {property.configuration && <span>{property.configuration}</span>}
                       <span>{property.bedrooms} Bed</span>
                       <span>{property.bathrooms} Bath</span>

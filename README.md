@@ -60,6 +60,8 @@ The frontend is built and hosted by Vercel. `vercel.json` proxies `/api/*` to `h
 6. After deployment, check `https://letsrento-backend.onrender.com/api/health` and the Render startup logs for `Connected database: letsrento` and `User model database: letsrento`. The URI is a Render secret and cannot be verified from this repository; confirm these logs before relying on production data.
 7. After authentication-route changes, deploy Render before Vercel. Smoke-test `POST /api/auth/send-whatsapp-otp` with an empty JSON body and expect a validation response (not `404 API route not found`) before redeploying the frontend.
 
+MongoDB transactions are used to keep online PG bed allocation/cancellation synchronized with deal status. Use a replica set (including a single-node replica set) or MongoDB Atlas; a standalone MongoDB server does not support these booking operations.
+
 ## Chat encryption
 
 Use HTTPS in production. The backend encrypts new chat bodies before saving them to MongoDB. It decrypts messages and inbox previews for signed-in participants on any device. The server holds the key, so this design does not provide end-to-end encryption. Listing and participant IDs, timestamps and receipts remain available for queries. Push alerts contain a generic message.

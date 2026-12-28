@@ -9,6 +9,8 @@ const {
   createProperty,
   updateProperty,
   repostProperty,
+  addOfflinePgBooking,
+  cancelOfflinePgBooking,
   markPropertyBookedOffline,
   myProperties,
 } = require("../controllers/property.controller");
@@ -40,14 +42,15 @@ const identifyViewer = (req, res, next) =>
 router.get("/", identifyViewer, listProperties);
 router.get("/mine", authenticate, myProperties);
 router.get("/:id", identifyViewer, getProperty);
-router.patch("/:id", authenticate, updateProperty);
 router.post("/:id/repost", authenticate, repostProperty);
+router.post("/:id/offline-bookings", authenticate, addOfflinePgBooking);
+router.delete("/:id/offline-bookings/:bookingId", authenticate, cancelOfflinePgBooking);
 router.post("/:id/book-offline", authenticate, markPropertyBookedOffline);
 cloudinary.config(cloudinaryConfig);
 const storage = new CloudinaryStorage({ cloudinary, params: { folder: "letsrento/properties", allowed_formats: ["jpg", "jpeg", "png", "webp"] } });
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 25 },
   fileFilter: (_req, file, cb) => {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
       return cb(new Error("Choose JPG, PNG or WebP photos."));
@@ -55,15 +58,19 @@ const upload = multer({
     return cb(null, true);
   },
 });
-const uploadImages = (req, res, next) => {
-  upload.array("images", 5)(req, res, (error) => {
+const uploadPropertyFiles = (req, res, next, requirePropertyPhoto = false) => {
+  upload.fields([{ name: "images", maxCount: 5 }, { name: "roomPhotos", maxCount: 20 }])(req, res, (error) => {
     if (error) {
       const uploadError = cloudinaryUploadError(error);
       return res.status(uploadError.status).json({ success: false, message: uploadError.message });
     }
-    if (!req.files?.length) return res.status(400).json({ success: false, message: "Add at least one property photo." });
+    if (requirePropertyPhoto && !req.files?.images?.length) {
+      return res.status(400).json({ success: false, message: "Add at least one property photo." });
+    }
     return next();
   });
 };
+const uploadImages = (req, res, next) => uploadPropertyFiles(req, res, next, true);
+router.patch("/:id", authenticate, uploadPropertyFiles, updateProperty);
 router.post("/", authenticate, requireCloudinaryConfig, uploadImages, createProperty);
 module.exports = router;

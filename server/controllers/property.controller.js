@@ -9,6 +9,17 @@ const {
   readSharingRates,
   updateRoomCapacities,
 } = require("../utils/pgInventory");
+const {
+  parseRoomTypes,
+  syncPhysicalRooms,
+  roomTypeSummary,
+  activeBookingCount,
+  availableBedSlots,
+  bookingCondition,
+  reserveBedUpdate,
+  createOfflineBookingId,
+  cancelBedUpdate,
+} = require("../utils/pgRoomInventory");
 
 const publicLocationText = (property) => {
   const locality = property.locality?.trim();
@@ -45,9 +56,50 @@ const notifyInterestedRenters = async (property, owner, type, text, additionalRe
 
 const tenantId = (req) => ["tenant", "buyer"].includes(req.auth?.activeRole) ? req.auth.userId : null;
 
+const addUploadedRoomPhotos = (roomTypes, files = [], typeNames = []) => {
+  const names = [].concat(typeNames || []);
+  if (files.length !== names.length) {
+    throw new Error("Choose a sharing type for every uploaded room photo.");
+  }
+  const photosByType = new Map();
+  files.forEach((file, index) => {
+    const sharingType = names[index];
+    if (!roomTypes.some((roomType) => roomType.sharingType === sharingType)) {
+      throw new Error("Room photos must belong to a configured sharing type.");
+    }
+    const newPhotos = [...(photosByType.get(sharingType) || []), file.path];
+    const existing = roomTypes.find((roomType) => roomType.sharingType === sharingType)?.photos || [];
+    if (existing.length + newPhotos.length > 5) {
+      throw new Error("A PG sharing type can have no more than five room photos.");
+    }
+    photosByType.set(sharingType, newPhotos);
+  });
+  return roomTypes.map((roomType) => ({
+    ...roomType,
+    photos: [...(roomType.photos || []), ...(photosByType.get(roomType.sharingType) || [])],
+  }));
+};
+
+const parseAmenities = (value) => {
+  if (typeof value === "string" && value.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(value);
+      if (!Array.isArray(parsed)) throw new Error();
+      return parsed;
+    } catch {
+      throw new Error("Enter valid property amenities.");
+    }
+  }
+  return value == null ? [] : [].concat(value);
+};
+
 const listProperties = async (req, res) => {
   try {
-    const { lat, lng, radiusKm, search, city, locality, minRent, maxRent, propertyType, configuration, propertyId } = req.query;
+    const {
+      lat, lng, radiusKm, search, city, locality, minRent, maxRent,
+      propertyType, configuration, propertyId, sharingType, availableBedsOnly,
+      airConditioning, wifi, foodAvailable,
+    } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(24, Math.max(1, Number(req.query.limit) || 12));
     const query = { status: { $in: ["approved", null] } };
@@ -60,6 +112,12 @@ const listProperties = async (req, res) => {
     if (propertyType === "Home") query.propertyType = { $in: ["Home", "Independent House", "Apartment", "Studio Apartment", "Villa"] };
     else if (propertyType) query.propertyType = propertyType;
     if (configuration) query.configuration = configuration;
+    if (sharingType && !["single", "double", "triple", "quadruple"].includes(sharingType)) {
+      return res.status(400).json({ success: false, message: "Choose a valid PG sharing filter." });
+    }
+    if (sharingType) {
+      query.roomTypes = { $elemMatch: { sharingType } };
+    }
     if (propertyId) {
       const safePropertyId = String(propertyId).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       query.propertyId = new RegExp(`^${safePropertyId}$`, "i");
@@ -68,9 +126,11 @@ const listProperties = async (req, res) => {
       const term = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       query.$or = [{ title: term }, { city: term }, { locality: term }, { address: term }, { pinCode: term }];
     }
-    if (minRent || maxRent) query.rent = {};
-    if (minRent) query.rent.$gte = Number(minRent);
-    if (maxRent) query.rent.$lte = Number(maxRent);
+    const filterPgRent = propertyType === "PG" || Boolean(sharingType)
+      || availableBedsOnly === "true" || Boolean(airConditioning) || Boolean(wifi) || Boolean(foodAvailable);
+    if ((minRent || maxRent) && propertyType && propertyType !== "PG") query.rent = {};
+    if (query.rent && minRent) query.rent.$gte = Number(minRent);
+    if (query.rent && maxRent) query.rent.$lte = Number(maxRent);
     let properties = await Property.find(query).populate("owner", "firstName lastName profilePicture isPhoneVerified").sort({ createdAt: -1 });
     const distances = new Map();
     const hasLocationFilter = lat != null || lng != null;
@@ -106,10 +166,39 @@ const listProperties = async (req, res) => {
         return true;
       }).sort((a, b) => distances.get(a) - distances.get(b));
     }
+    if (filterPgRent) {
+      properties = properties.filter((property) => {
+        const summaries = roomTypeSummary(property.roomTypes || [], property.physicalRooms || []);
+        return summaries.some((type) =>
+          (!sharingType || type.sharingType === sharingType)
+          && (!minRent || type.rent >= Number(minRent))
+          && (!maxRent || type.rent <= Number(maxRent))
+          && (airConditioning !== "true" || type.airConditioning)
+          && (wifi !== "true" || type.wifi)
+          && (foodAvailable !== "true" || type.foodAvailable)
+          && (availableBedsOnly !== "true" || type.availableBeds > 0));
+      });
+    }
+    if ((minRent || maxRent) && !query.rent) {
+      properties = properties.filter((property) => {
+        const prices = property.propertyType === "PG"
+          ? property.roomTypes?.length
+            ? property.roomTypes.map((option) => option.rent)
+            : (property.sharingRates || []).map((option) => option.rent)
+          : [property.rent];
+        return prices.some((price) =>
+          (!minRent || Number(price) >= Number(minRent))
+          && (!maxRent || Number(price) <= Number(maxRent)));
+      });
+    }
     const start = (page - 1) * limit;
     const pageProperties = properties.slice(start, start + limit).map((property) => {
       const safeProperty = property.toObject();
       if (hasLocationFilter) safeProperty.distanceKm = distances.get(property);
+      if (safeProperty.roomTypes?.length) {
+        safeProperty.roomTypes = roomTypeSummary(safeProperty.roomTypes, safeProperty.physicalRooms || []);
+        delete safeProperty.physicalRooms;
+      }
       safeProperty.address = publicLocationText(safeProperty);
       delete safeProperty.pinCode;
       return safeProperty;
@@ -125,6 +214,10 @@ const getProperty = async (req, res) => {
   let ownerCanView = false;
   if (req.auth?.userId) ownerCanView = String(property.owner?._id) === String(req.auth.userId);
   const safeProperty = property.toObject();
+  if (!ownerCanView && safeProperty.roomTypes?.length) {
+    safeProperty.roomTypes = roomTypeSummary(safeProperty.roomTypes, safeProperty.physicalRooms || []);
+    delete safeProperty.physicalRooms;
+  }
   if (!ownerCanView) delete safeProperty.pinCode;
   res.json({ success: true, property: safeProperty });
 };
@@ -156,10 +249,29 @@ const createProperty = async (req, res) => {
     delete propertyFields.propertyId;
     if (propertyFields.propertyType === "PG") {
       try {
-        propertyFields.roomCapacities = readRoomCapacities(propertyFields.roomCapacities);
-        propertyFields.sharingRates = readSharingRates(propertyFields.sharingRates);
-        propertyFields.rent = Math.min(...propertyFields.sharingRates.map((option) => option.rent));
-        delete propertyFields.roomOptions;
+        if (propertyFields.roomTypes != null) {
+          propertyFields.roomTypes = parseRoomTypes(propertyFields.roomTypes);
+          propertyFields.roomTypes = addUploadedRoomPhotos(
+            propertyFields.roomTypes,
+            req.files?.roomPhotos || [],
+            req.body.roomPhotoSharingTypes
+          );
+          propertyFields.physicalRooms = syncPhysicalRooms(propertyFields.roomTypes);
+          propertyFields.sharingRates = propertyFields.roomTypes.map((option) => ({
+            sharing: option.sharingType,
+            rent: option.rent,
+          }));
+          propertyFields.roomCapacities = [];
+          propertyFields.roomOptions = [];
+          propertyFields.rent = Math.min(...propertyFields.roomTypes.map((option) => option.rent));
+        } else {
+          delete propertyFields.roomTypes;
+          delete propertyFields.physicalRooms;
+          propertyFields.roomCapacities = readRoomCapacities(propertyFields.roomCapacities);
+          propertyFields.sharingRates = readSharingRates(propertyFields.sharingRates);
+          propertyFields.rent = Math.min(...propertyFields.sharingRates.map((option) => option.rent));
+          delete propertyFields.roomOptions;
+        }
       } catch (error) {
         return res.status(400).json({ success: false, message: error.message });
       }
@@ -167,9 +279,16 @@ const createProperty = async (req, res) => {
       delete propertyFields.roomCapacities;
       delete propertyFields.sharingRates;
       delete propertyFields.roomOptions;
+      delete propertyFields.roomTypes;
+      delete propertyFields.physicalRooms;
     }
-    const amenities = req.body.amenities == null ? [] : [].concat(req.body.amenities);
-    const property = await Property.create({ ...propertyFields, owner, amenities, images: req.files?.map((file) => file.path) || [], location });
+    let amenities;
+    try {
+      amenities = parseAmenities(req.body.amenities);
+    } catch (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    const property = await Property.create({ ...propertyFields, owner, amenities, images: req.files?.images?.map((file) => file.path) || [], location });
     res.status(201).json({ success: true, message: "Property listed successfully.", property });
   } catch (error) {
     if (error.name === "ValidationError") {
@@ -197,12 +316,48 @@ const updateProperty = async (req, res) => {
       "locality", "pinCode", "furnishing", "maintenanceCharges",
     ];
     const updates = {};
+    let changesPgInventory = false;
     editableFields.forEach((field) => {
-      if (Object.prototype.hasOwnProperty.call(req.body, field)) updates[field] = req.body[field];
+      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
+        updates[field] = field === "availableFrom" && !req.body[field] ? null : req.body[field];
+      }
     });
     const targetPropertyType = updates.propertyType || property.propertyType;
-    if (targetPropertyType === "PG" && Object.prototype.hasOwnProperty.call(req.body, "roomCapacities")) {
+    if (targetPropertyType === "PG" && Object.prototype.hasOwnProperty.call(req.body, "roomTypes")) {
       try {
+        changesPgInventory = true;
+        const nextRoomTypes = parseRoomTypes(req.body.roomTypes);
+        const roomTypesWithPhotos = addUploadedRoomPhotos(
+          nextRoomTypes,
+          req.files?.roomPhotos || [],
+          req.body.roomPhotoSharingTypes
+        );
+        const currentRooms = property.physicalRooms.map((room) => room.toObject());
+        if (!currentRooms.length && (
+          property.roomOptions.some((room) => room.totalRooms > room.availableRooms)
+          || property.roomCapacities.some((room) => room.totalRooms > room.availableRooms)
+          || await Deal.exists({ property: property._id, status: { $in: ["pending", "accepted", "confirmed"] } })
+        )) {
+          return res.status(409).json({ success: false, message: "Resolve existing offers or bookings on this PG before changing its inventory model." });
+        }
+        updates.roomTypes = roomTypesWithPhotos;
+        updates.physicalRooms = syncPhysicalRooms(roomTypesWithPhotos, currentRooms);
+        updates.sharingRates = roomTypesWithPhotos.map((option) => ({ sharing: option.sharingType, rent: option.rent }));
+        updates.roomCapacities = [];
+        updates.roomOptions = [];
+        updates.rent = Math.min(...roomTypesWithPhotos.map((option) => option.rent));
+        const availableBeds = updates.physicalRooms.reduce(
+          (sum, room) => sum + room.capacity - activeBookingCount(room),
+          0
+        );
+        updates.isAvailable = availableBeds > 0;
+        updates.bookingStatus = availableBeds > 0 ? undefined : "booked";
+      } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+    } else if (targetPropertyType === "PG" && Object.prototype.hasOwnProperty.call(req.body, "roomCapacities")) {
+      try {
+        changesPgInventory = true;
         if (!property.roomCapacities?.length && property.roomOptions?.some((option) => option.totalRooms > option.availableRooms)) {
           return res.status(409).json({ success: false, message: "This older PG listing has confirmed bookings. Contact support before changing its inventory." });
         }
@@ -227,6 +382,8 @@ const updateProperty = async (req, res) => {
       }
     } else if (property.propertyType === "PG" && targetPropertyType !== "PG") {
       if (
+        property.physicalRooms.some((room) => room.bookings.length > 0)
+        ||
         (property.roomCapacities || []).some((option) => option.totalRooms > option.availableRooms)
         || (property.roomOptions || []).some((option) => option.totalRooms > option.availableRooms)
       ) {
@@ -235,9 +392,15 @@ const updateProperty = async (req, res) => {
       updates.roomCapacities = [];
       updates.sharingRates = [];
       updates.roomOptions = [];
+      updates.roomTypes = [];
+      updates.physicalRooms = [];
     }
     if (Object.prototype.hasOwnProperty.call(req.body, "amenities")) {
-      updates.amenities = req.body.amenities == null ? [] : [].concat(req.body.amenities);
+      try {
+        updates.amenities = parseAmenities(req.body.amenities);
+      } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
     }
 
     const latitudeInput = req.body.latitude == null ? "" : String(req.body.latitude).trim();
@@ -277,11 +440,21 @@ const updateProperty = async (req, res) => {
       updatePayload.$unset.bookingStatus = "";
     }
     if (!Object.keys(updatePayload.$unset).length) delete updatePayload.$unset;
-    const updatedProperty = await Property.findByIdAndUpdate(
-      property._id,
+    const updateFilter = { _id: property._id, owner };
+    if (changesPgInventory) {
+      updateFilter.$expr = {
+        $eq: [{ $ifNull: ["$inventoryRevision", 0] }, Number(property.inventoryRevision || 0)],
+      };
+      updatePayload.$inc = { inventoryRevision: 1 };
+    }
+    const updatedProperty = await Property.findOneAndUpdate(
+      updateFilter,
       updatePayload,
       { returnDocument: "after", runValidators: true }
     );
+    if (!updatedProperty) {
+      return res.status(409).json({ success: false, message: "PG inventory changed while you were editing it. Refresh and retry your changes." });
+    }
 
     let notificationWarning;
     let notifiedCount = 0;
@@ -382,6 +555,114 @@ const repostProperty = async (req, res) => {
   }
 };
 
+const addOfflinePgBooking = async (req, res) => {
+  try {
+    const owner = req.auth.userId;
+    const user = await User.findById(owner).select("role activeRole");
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") {
+      return res.status(403).json({ success: false, message: "Switch to owner mode before managing PG bookings." });
+    }
+
+    const property = await Property.findOne({ _id: req.params.id, owner });
+    if (!property) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+    if (property.propertyType !== "PG" || !property.roomTypes?.length) {
+      return res.status(409).json({ success: false, message: "Offline bed bookings are available for PG listings with physical room inventory." });
+    }
+
+    const sharingType = req.body.sharingType;
+    const roomType = property.roomTypes.find((option) => option.sharingType === sharingType);
+    if (!roomType) return res.status(400).json({ success: false, message: "Choose a sharing type configured for this PG." });
+    const candidates = availableBedSlots(property, sharingType).filter((slot) =>
+      (!req.body.roomNumber || slot.roomNumber === String(req.body.roomNumber))
+      && (!req.body.bedNumber || slot.bedNumber === Number(req.body.bedNumber)));
+    if (!candidates.length) return res.status(409).json({ success: false, message: "No available bed remains for that sharing type." });
+
+    const bookingId = createOfflineBookingId();
+    let bookedRoomNumber = "";
+    let bookedBedNumber = 0;
+    for (const slot of candidates) {
+      const reservation = await Property.updateOne(
+        { _id: property._id, owner, isAvailable: true, ...bookingCondition(slot.roomNumber, bookingId, sharingType, slot.bedNumber) },
+        reserveBedUpdate(slot.roomNumber, {
+          bookingId,
+          bedNumber: slot.bedNumber,
+          source: "OFFLINE",
+          occupantName: String(req.body.occupantName || "").trim(),
+        })
+      );
+      if (reservation.modifiedCount === 1) {
+        bookedRoomNumber = slot.roomNumber;
+        bookedBedNumber = slot.bedNumber;
+        break;
+      }
+    }
+    if (!bookedRoomNumber) {
+      return res.status(409).json({ success: false, message: "That bed was just taken. Refresh the inventory and try again." });
+    }
+
+    const updatedProperty = await Property.findOne({ _id: property._id, owner }).lean();
+    const room = updatedProperty.physicalRooms.find((option) => option.roomNumber === bookedRoomNumber);
+    const booking = room.bookings.find((option) => option.bookingId === bookingId);
+    return res.status(201).json({
+      success: true,
+      booking: {
+        bookingId,
+        roomNumber: bookedRoomNumber,
+        bedNumber: booking.bedNumber || bookedBedNumber,
+        sharingType,
+        capacity: room.capacity,
+        source: "OFFLINE",
+        status: "active",
+        occupantName: booking.occupantName,
+        createdAt: booking.createdAt,
+      },
+      property: updatedProperty,
+      message: `Offline booking added to room ${bookedRoomNumber}, bed ${booking.bedNumber}.`,
+    });
+  } catch (error) {
+    console.error("Offline PG booking failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not add the offline PG booking." });
+  }
+};
+
+const cancelOfflinePgBooking = async (req, res) => {
+  try {
+    const owner = req.auth.userId;
+    const user = await User.findById(owner).select("role activeRole");
+    const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
+    if (!user || activeRole !== "owner") {
+      return res.status(403).json({ success: false, message: "Switch to owner mode before managing PG bookings." });
+    }
+    const property = await Property.findOne({ _id: req.params.id, owner });
+    if (!property) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+    const result = await Property.updateOne(
+      {
+        _id: property._id,
+        owner,
+        physicalRooms: {
+          $elemMatch: {
+            bookings: { $elemMatch: { bookingId: String(req.params.bookingId), source: "OFFLINE", status: "active" } },
+          },
+        },
+      },
+      cancelBedUpdate(String(req.params.bookingId))
+    );
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({ success: false, message: "That offline booking is already cancelled or no longer exists." });
+    }
+    const updatedProperty = await Property.findOne({ _id: property._id, owner }).lean();
+    return res.json({
+      success: true,
+      property: updatedProperty,
+      message: "Offline booking cancelled and the bed is available again.",
+    });
+  } catch (error) {
+    console.error("Offline PG booking cancellation failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not cancel the offline PG booking." });
+  }
+};
+
 const markPropertyBookedOffline = async (req, res) => {
   try {
     const owner = req.auth.userId;
@@ -389,6 +670,11 @@ const markPropertyBookedOffline = async (req, res) => {
     const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
     if (!user || activeRole !== "owner") {
       return res.status(403).json({ success: false, message: "Switch to owner mode before updating a property." });
+    }
+    const listing = await Property.findOne({ _id: req.params.id, owner }).select("propertyType roomTypes");
+    if (!listing) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+    if (listing.propertyType === "PG" && listing.roomTypes?.length) {
+      return res.status(409).json({ success: false, message: "For a PG, add an offline booking to a specific available bed instead of marking the whole property booked." });
     }
 
     const property = await Property.findOneAndUpdate(
@@ -446,6 +732,8 @@ module.exports = {
   createProperty,
   updateProperty,
   repostProperty,
+  addOfflinePgBooking,
+  cancelOfflinePgBooking,
   markPropertyBookedOffline,
   myProperties,
 };

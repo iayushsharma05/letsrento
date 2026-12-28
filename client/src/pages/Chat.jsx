@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
+import { acceptOffer, cancelPgBooking, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 import { useLiveRefresh } from "../services/live";
@@ -83,13 +83,15 @@ function Conversation({ user, propertyId, participant }) {
 
   const isOwner = data?.property.owner === user.id;
   const isDealConfirmed = deal?.status === "confirmed";
-  const canCreateOffer = !isOwner && (!deal || deal.status === "rejected");
+  const canCreateOffer = !isOwner && (!deal || ["rejected", "cancelled"].includes(deal.status));
   const dealStatus = isDealConfirmed
     ? "Deal confirmed"
     : deal?.status === "accepted"
       ? isOwner ? "Offer accepted" : "Offer accepted — your confirmation is needed"
       : deal?.status === "rejected"
         ? "Offer declined"
+        : deal?.status === "cancelled"
+          ? "Booking cancelled"
         : deal?.status === "pending"
           ? isOwner ? "Offer needs your review" : "Offer sent — waiting for the owner"
           : "No offer yet";
@@ -175,6 +177,17 @@ function Conversation({ user, propertyId, participant }) {
 
   useEffect(() => {
     if (data?.property.propertyType !== "PG") return;
+    if (data.property.roomTypes?.length) {
+      const availableTypes = data.property.roomTypes.filter((option) => option.availableBeds > 0);
+      const nextSharing = availableTypes.some((option) => option.sharingType === sharingType)
+        ? sharingType
+        : availableTypes[0]?.sharingType || "";
+      const roomType = availableTypes.find((option) => option.sharingType === nextSharing);
+      if (sharingType !== nextSharing) setSharingType(nextSharing);
+      if (roomCapacity !== String(roomType?.capacity || "")) setRoomCapacity(String(roomType?.capacity || ""));
+      if (roomType && (!offerAmount || sharingType !== nextSharing)) setOfferAmount(String(roomType.rent));
+      return;
+    }
     if (data.property.roomCapacities?.length) {
       const rates = data.property.sharingRates || [];
       const availableRates = rates.filter((option) =>
@@ -324,6 +337,20 @@ function Conversation({ user, propertyId, participant }) {
     }
   };
 
+  const handleCancelBooking = async () => {
+    if (!window.confirm("Cancel this confirmed PG booking and release the assigned bed?")) return;
+    try {
+      setDealAction("cancel");
+      const result = await cancelPgBooking(propertyId);
+      setDeal(result.deal);
+      toast.success(result.message);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not cancel this PG booking.");
+    } finally {
+      setDealAction("");
+    }
+  };
+
   const handleCreateOffer = async (event) => {
     event.preventDefault();
     if (!offerAmount) return toast.error("Enter an offer amount.");
@@ -334,6 +361,7 @@ function Conversation({ user, propertyId, participant }) {
         moveInDate,
         offerNote,
         sharingType: data.property.propertyType === "PG" ? sharingType : undefined,
+        roomTypeId: data.property.roomTypes?.length ? sharingType : undefined,
         roomCapacity: data.property.roomCapacities?.length ? Number(roomCapacity) : undefined,
       });
       setDeal(result.deal);
@@ -442,6 +470,8 @@ function Conversation({ user, propertyId, participant }) {
               Room option · {sharingLabel[deal.sharingType]} sharing
               {deal.roomCapacity ? ` · ${deal.inventoryMode === "shared_slot" ? `${deal.roomCapacity}-person room` : `${deal.roomsRequested} ${deal.roomCapacity}-person room(s)`}` : ""}
             </p>}
+            {deal?.securityDeposit > 0 && <p className="small mb-1">Security deposit · ₹{Number(deal.securityDeposit).toLocaleString("en-IN")}</p>}
+            {deal?.roomNumber && <p className="small mb-1">Assigned room · {deal.roomNumber}, bed {deal.bedNumber}</p>}
             {deal?.moveInDate && <p className="small mb-1">Move-in · {moveDate(deal.moveInDate)}</p>}
             {!isDealConfirmed && <p className="small mt-2">Contact numbers unlock when both sides confirm the deal.</p>}
             {deal?.offerNote && (
@@ -492,7 +522,23 @@ function Conversation({ user, propertyId, participant }) {
 
             {canCreateOffer && (
               <form className="row g-2 mt-2" onSubmit={handleCreateOffer}>
-                {data.property.propertyType === "PG" && data.property.roomCapacities?.length > 0 ? <>
+                {data.property.propertyType === "PG" && data.property.roomTypes?.length > 0 ? <>
+                  <div className="col-12">
+                    <label className="form-label small fw-semibold" htmlFor="offer-sharing">Select sharing type</label>
+                    <select id="offer-sharing" className="form-select" value={sharingType} onChange={(event) => {
+                      const selected = data.property.roomTypes.find((option) => option.sharingType === event.target.value);
+                      setSharingType(event.target.value);
+                      setRoomCapacity(String(selected?.capacity || ""));
+                      if (selected) setOfferAmount(String(selected.rent));
+                    }} required>
+                      <option value="">Choose sharing type</option>
+                      {data.property.roomTypes.map((option) => <option key={option.sharingType} value={option.sharingType} disabled={!option.availableBeds}>
+                        {sharingLabel[option.sharingType]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")}/month · {option.availableBeds} bed(s) · deposit ₹{Number(option.securityDeposit || 0).toLocaleString("en-IN")}
+                      </option>)}
+                    </select>
+                    {sharingType && <small className="text-secondary">One renter is assigned one bed in a {sharingPeople[sharingType]}-person room.</small>}
+                  </div>
+                </> : data.property.propertyType === "PG" && data.property.roomCapacities?.length > 0 ? <>
                   <div className="col-12">
                     <label className="form-label small fw-semibold" htmlFor="offer-sharing">Choose your room sharing</label>
                     <select id="offer-sharing" className="form-select" value={sharingType} onChange={(event) => {
@@ -545,8 +591,8 @@ function Conversation({ user, propertyId, participant }) {
                   </select>
                 </div>}
                 <div className="col-12">
-                  <label className="form-label small fw-semibold" htmlFor="offer-amount">{data.property.propertyType === "PG" ? "Monthly rent offer for this renter (₹)" : "Monthly rent offer (₹)"}</label>
-                  <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} required />
+                  <label className="form-label small fw-semibold" htmlFor="offer-amount">{data.property.propertyType === "PG" ? "Monthly rent for this renter (₹)" : "Monthly rent offer (₹)"}</label>
+                  <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} readOnly={Boolean(data.property.roomTypes?.length)} required />
                 </div>
                 <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-move-in">Preferred move-in date</label>
@@ -578,6 +624,11 @@ function Conversation({ user, propertyId, participant }) {
             {!isOwner && deal?.status === "accepted" && (
               <button className="btn btn-success mt-3" disabled={Boolean(dealAction)} onClick={handleConfirmDeal}>
                 <BusyLabel busy={dealAction === "confirm"} label="Confirming…">{deal.sharingType ? `Confirm ${sharingLabel[deal.sharingType].toLowerCase()} sharing` : "Confirm accepted offer"}</BusyLabel>
+              </button>
+            )}
+            {!isOwner && isDealConfirmed && deal.inventoryMode === "physical_room" && (
+              <button className="btn btn-outline-danger mt-3" disabled={Boolean(dealAction)} onClick={handleCancelBooking}>
+                <BusyLabel busy={dealAction === "cancel"} label="Cancelling…">Cancel PG booking</BusyLabel>
               </button>
             )}
           </section>

@@ -41,6 +41,41 @@ const sharingRateSchema = new mongoose.Schema({
   rent: { type: Number, min: 1, required: true },
 }, { _id: false });
 
+const pgRoomTypeSchema = new mongoose.Schema({
+  sharingType: { type: String, enum: ["single", "double", "triple", "quadruple"], required: true },
+  capacity: { type: Number, enum: [1, 2, 3, 4], required: true },
+  totalRooms: { type: Number, min: 1, required: true },
+  rent: { type: Number, min: 1, required: true },
+  securityDeposit: { type: Number, min: 0, default: 0 },
+  airConditioning: { type: Boolean, default: false },
+  wifi: { type: Boolean, default: false },
+  furnishing: { type: String, enum: ["Furnished", "Unfurnished"], default: "Unfurnished" },
+  foodAvailable: { type: Boolean, default: false },
+  additionalFacilities: { type: String, maxlength: 500, default: "" },
+  photos: [{ type: String }],
+}, { _id: false });
+
+const pgBookingSchema = new mongoose.Schema({
+  bookingId: { type: String, required: true },
+  source: { type: String, enum: ["ONLINE", "OFFLINE"], required: true },
+  status: { type: String, enum: ["active", "cancelled"], required: true },
+  deal: { type: mongoose.Schema.Types.ObjectId, ref: "Deal" },
+  renter: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  occupantName: { type: String, trim: true, maxlength: 120, default: "" },
+  bedNumber: { type: Number, min: 1, required: true },
+  createdAt: { type: Date, required: true },
+  confirmedAt: { type: Date, required: true },
+  cancelledAt: Date,
+}, { _id: false });
+
+const physicalRoomSchema = new mongoose.Schema({
+  roomNumber: { type: String, required: true, trim: true },
+  roomTypeId: { type: String, enum: ["single", "double", "triple", "quadruple"], required: true },
+  sharingType: { type: String, enum: ["single", "double", "triple", "quadruple"], required: true },
+  capacity: { type: Number, enum: [1, 2, 3, 4], required: true },
+  bookings: { type: [pgBookingSchema], default: [] },
+});
+
 const propertySchema = new mongoose.Schema({
   propertyId: { type: String, unique: true, sparse: true },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -62,6 +97,9 @@ const propertySchema = new mongoose.Schema({
   propertyType: { type: String, enum: ["Home","PG","Flat","Independent House","Apartment","Hostel","Private Room","Shared Room","Studio Apartment","Villa"], default: "Flat" },
   roomCapacities: { type: [roomCapacitySchema], default: [] },
   sharingRates: { type: [sharingRateSchema], default: [] },
+  roomTypes: { type: [pgRoomTypeSchema], default: [] },
+  physicalRooms: { type: [physicalRoomSchema], default: [] },
+  inventoryRevision: { type: Number, min: 0, default: 0 },
   // Retained for PG listings created before room-capacity inventory was introduced.
   roomOptions: { type: [roomOptionSchema], default: [] },
   configuration: { type: String, enum: ["1RK","1BHK","2BHK","3BHK","4BHK"] },
@@ -79,7 +117,31 @@ const propertySchema = new mongoose.Schema({
 propertySchema.pre("validate", function generatePropertyId() {
   if (!this.propertyId) this.propertyId = `LR-${randomBytes(8).toString("hex").toUpperCase()}`;
   if (this.propertyType === "PG") {
-    if (this.roomCapacities.length || this.sharingRates.length) {
+    if (this.roomTypes.length || this.physicalRooms.length) {
+      if (!this.roomTypes.length || !this.physicalRooms.length) {
+        this.invalidate("physicalRooms", "PG listings need room types and their physical rooms.");
+      }
+      const roomTypeIds = this.roomTypes.map((roomType) => roomType.sharingType);
+      const roomNumbers = this.physicalRooms.map((room) => String(room.roomNumber).trim());
+      if (new Set(roomTypeIds).size !== roomTypeIds.length) this.invalidate("roomTypes", "Each PG sharing type can only be listed once.");
+      if (new Set(roomNumbers).size !== roomNumbers.length) this.invalidate("physicalRooms", "PG room numbers must be unique within the property.");
+      for (const roomType of this.roomTypes) {
+        const typeRooms = this.physicalRooms.filter((room) => room.roomTypeId === roomType.sharingType);
+        if (typeRooms.length !== roomType.totalRooms || typeRooms.some((room) => room.capacity !== roomType.capacity)) {
+          this.invalidate("physicalRooms", `Room inventory does not match the ${roomType.sharingType} sharing type.`);
+        }
+      }
+      if (this.physicalRooms.some((room) => room.bookings.filter((booking) => booking.status === "active").length > room.capacity)) {
+        this.invalidate("physicalRooms", "A PG room cannot have more active bookings than its capacity.");
+      }
+      if (this.physicalRooms.some((room) => {
+        const activeBedNumbers = room.bookings.filter((booking) => booking.status === "active").map((booking) => booking.bedNumber);
+        return activeBedNumbers.some((bedNumber) => bedNumber < 1 || bedNumber > room.capacity)
+          || new Set(activeBedNumbers).size !== activeBedNumbers.length;
+      })) {
+        this.invalidate("physicalRooms", "Active bookings must use unique bed numbers within each room.");
+      }
+    } else if (this.roomCapacities.length || this.sharingRates.length) {
       if (!this.roomCapacities.length || this.sharingRates.length !== 4) {
         this.invalidate("roomCapacities", "PG listings need room capacities and all four sharing rents.");
       }

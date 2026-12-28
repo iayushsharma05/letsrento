@@ -19,8 +19,9 @@ function Dashboard({ role }) {
   const activity = useFeed(getNotifications, 20000);
   const orders = deals.data?.orders || [];
   const confirmed = orders.filter((order) => order.status === "confirmed");
-  const offers = orders.filter((order) => order.status !== "confirmed");
-  const visible = tab === "Confirmed" ? confirmed : tab === "Offers" ? offers : orders;
+  const history = orders.filter((order) => order.status === "cancelled");
+  const offers = orders.filter((order) => ["pending", "accepted"].includes(order.status));
+  const visible = tab === "Confirmed" ? confirmed : tab === "Offers" ? offers : tab === "History" ? history : orders;
   const threads = (chats.data?.conversations || []).filter((item) => item.isOwner === owner);
   const unread = threads.reduce((sum, item) => sum + item.unread, 0);
   const action = offers.find((order) => order.status === (owner ? "pending" : "accepted"));
@@ -84,12 +85,12 @@ function Dashboard({ role }) {
         <div>
           <section className="lr-panel">
             <div className="lr-section-head"><h2>My deals</h2><i className="bi bi-key" /></div>
-            <div className="lr-filters px-3">{["All", "Offers", "Confirmed"].map((value) =>
+            <div className="lr-filters px-3">{["All", "Offers", "Confirmed", "History"].map((value) =>
               <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{value}</button>)}</div>
             {deals.error && <p role="alert" className="p-3">{deals.error}</p>}
             {!deals.data && !deals.error ? <div className="p-3"><SkeletonRows count={2} /></div> :
               visible.length ? visible.map((order) => <DealRow key={order.id} order={order} />) :
-              <div className="lr-empty"><i className="bi bi-house-heart" /><h3>{tab === "Confirmed" ? "No confirmed deals yet" : "No offers here yet"}</h3>
+              <div className="lr-empty"><i className="bi bi-house-heart" /><h3>{tab === "Confirmed" ? "No confirmed deals yet" : tab === "History" ? "No cancelled bookings yet" : "No offers here yet"}</h3>
                 <p>{owner ? "Offers from tenants will appear here." : "Open a property chat to make an offer."}</p>
                 <Link to={owner ? "/seller/properties" : "/properties"}>{owner ? "View my listings" : "Explore properties"}</Link>
               </div>}

@@ -4,7 +4,14 @@ const Property = require("../models/Property");
 const { listProperties } = require("../controllers/property.controller");
 
 function listing(title, coordinates) {
-  const data = { title, location: { coordinates }, pinCode: "123456" };
+  const data = {
+    title,
+    propertyType: "PG",
+    location: { coordinates },
+    pinCode: "123456",
+    roomTypes: [{ sharingType: "double", capacity: 2, totalRooms: 1, rent: 7000, securityDeposit: 0 }],
+    physicalRooms: [{ roomTypeId: "double", sharingType: "double", capacity: 2, bookings: [] }],
+  };
   return { ...data, toObject: () => ({ ...data }) };
 }
 
@@ -50,7 +57,7 @@ test("search without coordinates includes distant listings and applies the selec
   const filter = find.mock.calls[0].arguments[0];
   assert.equal(filter.propertyType, "PG");
   assert.equal(filter.configuration, "1RK");
-  assert.deepEqual(filter.rent, { $gte: 5000, $lte: 9000 });
+  assert.equal(filter.rent, undefined);
   assert.ok(filter.$or[0].title.test("Distant"));
   assert.equal(result.properties[0].title, "Distant");
   assert.equal(result.properties[0].distanceKm, undefined);

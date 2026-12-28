@@ -125,6 +125,29 @@ const PropertyDetails = () => {
               </div>
             </section>
 
+            {property.propertyType === "PG" && property.roomTypes?.length > 0 && (
+              <section className="property-detail-section" aria-label="PG room and bed availability">
+                <h2>PG room types and availability</h2>
+                <p className="property-section-subtitle">Availability comes from active bed bookings; a shared room stays listed until its beds are full.</p>
+                <div className="property-highlight-pills">
+                  {property.roomTypes.map((roomType) => (
+                    <span key={roomType.sharingType}>
+                      {({ single: "Single", double: "Double", triple: "Triple", quadruple: "Four" })[roomType.sharingType]} sharing · capacity {roomType.capacity}
+                      {" · "}₹{Number(roomType.rent).toLocaleString("en-IN")} / person / month
+                      {" · "}{roomType.availableBeds} available bed(s)
+                      {" · "}Deposit ₹{Number(roomType.securityDeposit || 0).toLocaleString("en-IN")}
+                      {roomType.airConditioning ? " · AC" : " · Non-AC"}
+                      {roomType.wifi ? " · Wi-Fi" : ""}
+                      {roomType.foodAvailable ? " · Food available" : ""}
+                      {roomType.furnishing ? ` · ${roomType.furnishing}` : ""}
+                      {roomType.additionalFacilities ? ` · ${roomType.additionalFacilities}` : ""}
+                      {roomType.photos?.map((photo) => <img className="pg-room-type-photo" key={photo} src={photo} alt={`${roomType.sharingType} sharing room`} loading="lazy" />)}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {property.propertyType === "PG" && property.roomCapacities?.length > 0 && (
               <section className="property-detail-section" aria-label="PG room availability">
                 <h2>PG rooms and sharing rents</h2>

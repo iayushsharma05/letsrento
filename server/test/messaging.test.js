@@ -107,7 +107,7 @@ test("dashboard filters offers and confirmed deals by current role", async (t) =
   req.auth.activeRole = "owner";
   await listMyOrders(req, response());
   assert.deepEqual(find.mock.calls[1].arguments[0], {
-    property: { $in: [home] }, status: { $in: ["pending", "accepted", "confirmed"] },
+    property: { $in: [home] }, status: { $in: ["pending", "accepted", "confirmed", "cancelled"] },
   });
 });
 
