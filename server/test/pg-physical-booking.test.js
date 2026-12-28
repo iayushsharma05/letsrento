@@ -26,7 +26,7 @@ function reservationFromPipeline(update) {
     .$mergeObjects[1].bookings.$concatArrays[1][0].$literal;
 }
 
-test("owner room inventory endpoint returns only the selected PG inventory", async (t) => {
+test("authorized room inventory endpoint returns the selected PG", async (t) => {
   const owner = new mongoose.Types.ObjectId();
   const propertyId = new mongoose.Types.ObjectId();
   const room = { roomNumber: "401", capacity: 0, sharingType: null, bookings: [] };
@@ -45,7 +45,7 @@ test("owner room inventory endpoint returns only the selected PG inventory", asy
   const res = response();
   await getPgRoomInventory({ auth: { userId: String(owner) }, params: { id: String(propertyId) } }, res);
 
-  assert.equal(res.statusCode, undefined);
+  assert.equal(res.body.success, true);
   assert.equal(res.body.property._id, propertyId);
   assert.deepEqual(res.body.property.physicalRooms, [room]);
 });

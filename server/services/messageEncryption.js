@@ -35,6 +35,26 @@ function encryptMessage(message, text) {
   return PREFIX + Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
+function encryptMessageImage(message, image) {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", messageKey(message._id), iv);
+  cipher.setAAD(Buffer.concat([context(message), Buffer.from(":image")]));
+  const body = Buffer.concat([cipher.update(image), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]);
+}
+
+function readMessageImage(message, encryptedImage) {
+  if (!Buffer.isBuffer(encryptedImage) || encryptedImage.length <= IV_BYTES + TAG_BYTES) {
+    throw new Error("Invalid encrypted chat image.");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", messageKey(message._id), encryptedImage.subarray(0, IV_BYTES), {
+    authTagLength: TAG_BYTES,
+  });
+  decipher.setAAD(Buffer.concat([context(message), Buffer.from(":image")]));
+  decipher.setAuthTag(encryptedImage.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+  return Buffer.concat([decipher.update(encryptedImage.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]);
+}
+
 function readMessageText(message) {
   const { encryptedText, text } = message;
   // Pre-encryption rows have only a text field. Never fall back after a failed verification.
@@ -43,7 +63,7 @@ function readMessageText(message) {
     throw new Error("Unknown chat message format.");
   }
   const data = Buffer.from(encryptedText.slice(PREFIX.length), "base64url");
-  if (data.length <= IV_BYTES + TAG_BYTES || PREFIX + data.toString("base64url") !== encryptedText) {
+  if (data.length < IV_BYTES + TAG_BYTES || PREFIX + data.toString("base64url") !== encryptedText) {
     throw new Error("Invalid encrypted chat message.");
   }
   const decipher = createDecipheriv("aes-256-gcm", messageKey(message._id), data.subarray(0, IV_BYTES), {
@@ -54,4 +74,10 @@ function readMessageText(message) {
   return Buffer.concat([decipher.update(data.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]).toString("utf8");
 }
 
-module.exports = { messageEncryptionConfigured, encryptMessage, readMessageText };
+module.exports = {
+  messageEncryptionConfigured,
+  encryptMessage,
+  readMessageText,
+  encryptMessageImage,
+  readMessageImage,
+};

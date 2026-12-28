@@ -3,7 +3,13 @@ const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 const { Types } = require("mongoose");
 const Message = require("../models/Message");
-const { messageEncryptionConfigured, encryptMessage, readMessageText } = require("../services/messageEncryption");
+const {
+  messageEncryptionConfigured,
+  encryptMessage,
+  readMessageText,
+  encryptMessageImage,
+  readMessageImage,
+} = require("../services/messageEncryption");
 const { encryptHistory } = require("../scripts/encryptMessages");
 
 const key = () => randomBytes(32).toString("hex");
@@ -46,6 +52,24 @@ test("changed contents, the wrong participants or key cannot reveal a message", 
   }
   process.env.MESSAGE_ENCRYPTION_KEY = key();
   assert.throws(() => readMessageText(message));
+});
+
+test("chat image encryption binds image bytes to the message and participants", () => {
+  const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+  const encrypted = encryptMessageImage(fields, image);
+  assert.notDeepEqual(encrypted, image);
+  assert.deepEqual(readMessageImage(fields, encrypted), image);
+  for (const name of Object.keys(fields)) {
+    assert.throws(() => readMessageImage({ ...fields, [name]: id() }, encrypted));
+  }
+  const changed = Buffer.from(encrypted);
+  changed[changed.length - 1] ^= 1;
+  assert.throws(() => readMessageImage(fields, changed));
+});
+
+test("empty image-only message text still round-trips through authenticated encryption", () => {
+  const encryptedText = encryptMessage(fields, "");
+  assert.equal(readMessageText({ ...fields, encryptedText }), "");
 });
 
 test("history migration previews, encrypts once, preserves receipts and checks the old key", async (t) => {

@@ -14,7 +14,7 @@ const Message = require("../models/Message");
 const Notification = require("../models/Notification");
 const PushSubscription = require("../models/PushSubscription");
 const { listProperties, getProperty } = require("../controllers/property.controller");
-const { sendMessage, conversation, conversations, readConversation, acknowledgeDelivery } = require("../controllers/message.controller");
+const { sendMessage, getMessageImage, conversation, conversations, readConversation, acknowledgeDelivery } = require("../controllers/message.controller");
 const { listMyOrders } = require("../controllers/deal.controller");
 const Deal = require("../models/Deal");
 const { streamUpdates, publishUpdate } = require("../services/live.service");
@@ -30,7 +30,7 @@ const request = () => ({
 const response = () => Object.assign(new EventEmitter(), {
   code: 200, set() {}, lines: [], write(line) { this.lines.push(line); },
   status(code) { this.code = code; return this; },
-  json(data) { this.body = data; },
+  json(data) { this.body = data; }, send(data) { this.sent = data; },
 });
 const query = (data) => ({
   select() { return this; }, populate() { return this; }, sort() { return this; },
@@ -131,6 +131,47 @@ test("inbox maps unread counts to the right conversation and tolerates removed l
   assert.deepEqual(update.mock.calls[0].arguments[0], {
     recipient: String(me), actor: String(other), property: String(home), type: "message_received", readAt: { $exists: false },
   });
+});
+
+test("PG conversation exposes sharing options and aggregate availability for booking", async (t) => {
+  const listing = {
+    _id: home,
+    owner: other,
+    title: "Test PG",
+    propertyType: "PG",
+    roomTypes: [{ sharingType: "double", capacity: 2, rent: 8000 }],
+    physicalRooms: [
+      {
+        roomNumber: "101",
+        sharingType: "double",
+        roomTypeId: "double",
+        capacity: 2,
+        bookings: [{ status: "active", bedNumber: 1, source: "ONLINE" }],
+        blockedBeds: [],
+      },
+      { roomNumber: "102", capacity: 0, bookings: [], blockedBeds: [] },
+    ],
+  };
+  t.mock.method(Property, "findById", () => query(listing));
+  t.mock.method(Message, "find", () => query([]));
+  t.mock.method(User, "findById", () => query({ _id: other, firstName: "Owner" }));
+
+  const res = response();
+  await conversation(request(), res);
+
+  assert.equal(res.body.property.roomTypes[0].sharingType, "double");
+  assert.equal(res.body.property.roomTypes[0].availableBeds, 3);
+  assert.equal(res.body.property.roomTypes[0].unassignedRooms, 1);
+  assert.deepEqual(res.body.property.pgAvailability, {
+    totalRooms: 2,
+    vacantRooms: 1,
+    partiallyOccupiedRooms: 1,
+    fullRooms: 0,
+    availableRooms: 2,
+    availableBeds: 1,
+    unassignedRooms: 1,
+  });
+  assert.equal("physicalRooms" in res.body.property, false);
 });
 
 test("only pending deliveries to the authenticated recipient can update the sender's ticks", async (t) => {
@@ -248,6 +289,44 @@ test("message delivery wakes the recipient and sender independently of pending p
   await conversations(incoming, inbox);
   assert.equal(inbox.body.conversations[0].lastMessage, req.body.text);
   assert.ok(!JSON.stringify(inbox.body).includes(row.encryptedText));
+});
+
+test("chat image uploads are encrypted and downloadable only by conversation participants", async (t) => {
+  const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+  const req = request();
+  req.body = { text: "" };
+  req.files = [{ buffer: image, mimetype: "image/png", size: image.length }];
+  t.mock.method(Property, "findById", () => query({ _id: home, owner: other }));
+  const create = t.mock.method(Message, "create", async (record) => new Message(record));
+  t.mock.method(Notification, "create", async () => ({}));
+  t.mock.method(PushSubscription, "find", () => query([]));
+
+  const sent = response();
+  await sendMessage(req, sent);
+
+  assert.equal(sent.code, 201);
+  assert.equal(sent.body.message.kind, "image");
+  assert.equal(sent.body.message.text, "");
+  assert.deepEqual(sent.body.message.attachments, [{ index: 0, mimeType: "image/png", size: image.length }]);
+  const stored = create.mock.calls[0].arguments[0];
+  assert.notDeepEqual(stored.attachments[0].encryptedData, image);
+
+  const savedMessage = new Message(stored).toObject();
+  const lookup = t.mock.method(Message, "findOne", () => query(savedMessage));
+  const imageResponse = response();
+  await getMessageImage({
+    auth: { userId: String(me) },
+    params: { propertyId: String(home), messageId: String(savedMessage._id), attachmentIndex: "0" },
+  }, imageResponse);
+  assert.deepEqual(imageResponse.sent, image);
+  assert.deepEqual(lookup.mock.calls[0].arguments[0].$or, [{ sender: String(me) }, { recipient: String(me) }]);
+
+  t.mock.method(Message, "find", () => query([savedMessage]));
+  t.mock.method(User, "findById", () => query({ _id: other, firstName: "Owner" }));
+  const chat = response();
+  await conversation(req, chat);
+  assert.deepEqual(chat.body.messages[0].attachments, [{ index: 0, mimeType: "image/png", size: image.length }]);
+  assert.equal(JSON.stringify(chat.body).includes("encryptedData"), false);
 });
 
 test("a missing or malformed message key never allows a plaintext write", async (t) => {

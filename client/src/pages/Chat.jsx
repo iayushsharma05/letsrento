@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, cancelPgBooking, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessages, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
+import { acceptOffer, cancelPgBooking, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessageImage, getMessages, getProperty, rejectOffer, sendMessage, verifyDonationOrder } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 import { useLiveRefresh } from "../services/live";
@@ -16,7 +16,8 @@ function Chat() {
   const propertyId = state?.propertyId || params.get("propertyId");
   const participant = state?.participant || params.get("participant") || "";
   if (!propertyId) return <Navigate to="/messages" replace />;
-  return <Conversation key={[user.id, propertyId, participant].join("-")} user={user} propertyId={propertyId} participant={participant} />;
+  const bookPg = Boolean(state?.bookPg || params.get("action") === "book");
+  return <Conversation key={[user.id, propertyId, participant].join("-")} user={user} propertyId={propertyId} participant={participant} bookPg={bookPg} />;
 }
 
 const mergeMessages = (current, incoming) => {
@@ -51,19 +52,68 @@ function dayLabel(date) {
   return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
-function Conversation({ user, propertyId, participant }) {
+function ChatImage({ propertyId, messageId, attachment }) {
+  const imageFrame = useRef(null);
+  const [imageUrl, setImageUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    let observer;
+    const fetchImage = () => {
+      getMessageImage(propertyId, messageId, attachment.index)
+        .then((image) => {
+          objectUrl = URL.createObjectURL(image);
+          if (active) setImageUrl(objectUrl);
+          else URL.revokeObjectURL(objectUrl);
+        })
+        .catch(() => {
+          if (active) setFailed(true);
+        });
+    };
+    const frame = imageFrame.current;
+    if (!frame || !("IntersectionObserver" in window)) fetchImage();
+    else {
+      observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        fetchImage();
+      });
+      observer.observe(frame);
+    }
+    return () => {
+      active = false;
+      observer?.disconnect();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [propertyId, messageId, attachment.index]);
+
+  return <div className="lr-chat-attachment-frame" ref={imageFrame}>
+    {failed
+      ? <span className="lr-chat-image-unavailable">Image unavailable</span>
+      : imageUrl
+        ? <a className="lr-chat-image-link" href={imageUrl} target="_blank" rel="noreferrer">
+          <img className="lr-chat-image" src={imageUrl} alt="Image shared in chat" />
+        </a>
+        : <span className="lr-chat-image-loading" role="status">Image shared</span>}
+  </div>;
+}
+
+function Conversation({ user, propertyId, participant, bookPg }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [offerError, setOfferError] = useState("");
   const [chatError, setChatError] = useState("");
   const [conversations, setConversations] = useState([]);
-  const [expanded, setExpanded] = useState(() => window.innerWidth >= 900 || searchParams.has("cashfree_order_id"));
+  const [expanded, setExpanded] = useState(() => window.innerWidth >= 900 || searchParams.has("cashfree_order_id") || bookPg);
   const [newBelow, setNewBelow] = useState(false);
   const scrollPane = useRef(null);
   const atBottom = useRef(true);
   const cursor = useRef();
   const compose = useRef(null);
+  const imagePicker = useRef(null);
   const [retry, setRetry] = useState(0);
   const [deal, setDeal] = useState(null);
   const [confirmedContact, setConfirmedContact] = useState(null);
@@ -72,6 +122,8 @@ function Conversation({ user, propertyId, participant }) {
   const [donationStatusLoading, setDonationStatusLoading] = useState(false);
   const [confirmedContactLoading, setConfirmedContactLoading] = useState(false);
   const [text, setText] = useState("");
+  const [imageFiles, setImageFiles] = useState([]);
+  const [imagePreviews, setImagePreviews] = useState([]);
   const [sending, setSending] = useState(false);
   const [offerAmount, setOfferAmount] = useState("");
   const [sharingType, setSharingType] = useState("");
@@ -80,6 +132,12 @@ function Conversation({ user, propertyId, participant }) {
   const [offerNote, setOfferNote] = useState("");
   const [creatingOffer, setCreatingOffer] = useState(false);
   const [dealAction, setDealAction] = useState("");
+
+  useEffect(() => {
+    const previews = imageFiles.map((file) => URL.createObjectURL(file));
+    setImagePreviews(previews);
+    return () => previews.forEach((url) => URL.revokeObjectURL(url));
+  }, [imageFiles]);
 
   const isOwner = data?.property.owner === user.id;
   const isDealConfirmed = deal?.status === "confirmed";
@@ -229,6 +287,27 @@ function Conversation({ user, propertyId, participant }) {
 
   useEffect(() => { refreshDeal(); }, [refreshDeal]);
 
+  useEffect(() => {
+    if (!data || data.property.propertyType !== "PG" || !["confirmed", "cancelled"].includes(deal?.status)) return undefined;
+    let active = true;
+    getProperty(propertyId)
+      .then(({ property }) => {
+        if (!active) return;
+        setData((current) => current && ({
+          ...current,
+          property: {
+            ...current.property,
+            roomTypes: property.roomTypes,
+            pgAvailability: property.pgAvailability,
+          },
+        }));
+      })
+      .catch(() => {
+        if (active) toast.error("Could not refresh PG room availability.");
+      });
+    return () => { active = false; };
+  }, [data?.property.propertyType, deal?.status, propertyId]);
+
   const otherId = isOwner ? participant : data?.property.owner;
   const latest = data?.messages.at(-1);
   const messageCount = data?.messages.length || 0;
@@ -266,19 +345,43 @@ function Conversation({ user, propertyId, participant }) {
     else setNewBelow(true);
   }, [lastId, sentByMe, messageCount]);
 
+  const handleSelectImages = (event) => {
+    const selected = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = "";
+    if (!selected.length) return;
+    const valid = selected.filter((file) => (
+      ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      && file.size > 0
+      && file.size <= 3 * 1024 * 1024
+    ));
+    if (valid.length !== selected.length) {
+      toast.error("Choose JPEG, PNG, or WebP images no larger than 3 MB each.");
+    }
+    const remaining = Math.max(0, 4 - imageFiles.length);
+    if (valid.length > remaining) toast.error("You can attach up to four images per message.");
+    if (remaining) setImageFiles((current) => [...current, ...valid.slice(0, remaining)]);
+  };
+
   const handleSendMessage = async (event) => {
     event.preventDefault();
-    if (!text.trim() || sending || !otherId) return;
+    if ((!text.trim() && !imageFiles.length) || sending || !otherId) return;
     setSending(true);
-    const draft = text;
+    const draft = text.trim();
+    const draftImages = imageFiles;
+    const payload = new FormData();
+    payload.append("text", draft);
+    payload.append("recipient", otherId);
+    draftImages.forEach((file) => payload.append("images", file));
     setText("");
+    setImageFiles([]);
     compose.current?.focus();
     try {
-      const result = await sendMessage(propertyId, { text: draft.trim(), recipient: otherId });
+      const result = await sendMessage(propertyId, payload);
       setData((current) => ({ ...current, messages: mergeMessages(current.messages, [result.message]) }));
       if (result.notificationWarning) toast.error(result.notificationWarning);
     } catch (error) {
       setText((current) => current ? draft + "\n" + current : draft);
+      setImageFiles((current) => current.length ? current : draftImages);
       toast.error(error.response?.data?.message || "Could not send message");
     } finally {
       setSending(false);
@@ -432,7 +535,13 @@ function Conversation({ user, propertyId, participant }) {
               return <div key={message._id} className={"lr-message" + (mine ? " mine" : "")}>
                 {newDay && <div className="lr-day">{dayLabel(date)}</div>}
                 <div className="lr-bubble" data-unseen-id={!mine && !message.seenAt ? message._id : undefined}>
-                  <span>{message.text}</span>
+                {message.text && <span>{message.text}</span>}
+                {message.attachments?.map((attachment) => <ChatImage
+                  key={`${message._id}:${attachment.index}`}
+                  propertyId={propertyId}
+                  messageId={message._id}
+                  attachment={attachment}
+                />)}
                   <time dateTime={message.createdAt}>{date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{mine && <MessageReceipt message={message} />}</time>
                 </div>
               </div>;
@@ -440,17 +549,31 @@ function Conversation({ user, propertyId, participant }) {
           </div>
           {newBelow && <button onClick={jumpToLatest} className="lr-latest">New messages <i className="bi bi-arrow-down" /></button>}
           <form className="lr-compose" onSubmit={handleSendMessage}>
-            <textarea ref={compose} rows={1} aria-label="Message" placeholder="Write a message…" maxLength={1000} disabled={!otherId}
-              value={text} onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia("(pointer: coarse)").matches) {
-                  event.preventDefault();
-                  event.currentTarget.form.requestSubmit();
-                }
-              }} />
-            <button type="submit" disabled={!text.trim() || sending || !otherId} aria-label="Send message">
-              <i className={sending ? "spinner-border spinner-border-sm" : "bi bi-send-fill"} />
-            </button>
+            {imagePreviews.length > 0 && <div className="lr-compose-attachments" aria-label="Selected images">
+              {imagePreviews.map((preview, index) => <div className="lr-compose-image" key={`${imageFiles[index]?.name}:${index}`}>
+                <img src={preview} alt={`Image attachment ${index + 1}`} />
+                <button type="button" aria-label={`Remove image ${index + 1}`} onClick={() => setImageFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}>
+                  <i className="bi bi-x" />
+                </button>
+              </div>)}
+            </div>}
+            <div className="lr-compose-row">
+              <input ref={imagePicker} className="lr-image-picker" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handleSelectImages} />
+              <button type="button" className="lr-attach" aria-label="Attach images" title="Attach images" disabled={!otherId || sending || imageFiles.length >= 4} onClick={() => imagePicker.current?.click()}>
+                <i className="bi bi-image" />
+              </button>
+              <textarea ref={compose} rows={1} aria-label="Message" placeholder="Write a message…" maxLength={1000} disabled={!otherId}
+                value={text} onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia("(pointer: coarse)").matches) {
+                    event.preventDefault();
+                    event.currentTarget.form.requestSubmit();
+                  }
+                }} />
+              <button type="submit" disabled={(!text.trim() && !imageFiles.length) || sending || !otherId} aria-label="Send message">
+                <i className={sending ? "spinner-border spinner-border-sm" : "bi bi-send-fill"} />
+              </button>
+            </div>
           </form>
         </section>
         <aside id="lr-offer" className="lr-offer" hidden={!expanded}>
@@ -474,6 +597,17 @@ function Conversation({ user, propertyId, participant }) {
             {deal?.roomNumber && <p className="small mb-1">Assigned room · {deal.roomNumber}, bed {deal.bedNumber}</p>}
             {deal?.moveInDate && <p className="small mb-1">Move-in · {moveDate(deal.moveInDate)}</p>}
             {!isDealConfirmed && <p className="small mt-2">Contact numbers unlock when both sides confirm the deal.</p>}
+            {isDealConfirmed && data.property.propertyType === "PG" && data.property.pgAvailability && (
+              <div className="mt-3 p-3 bg-white rounded-3 border" aria-live="polite">
+                <h3 className="h6 fw-bold mb-2">PG availability after confirmation</h3>
+                <div className="row g-2 small">
+                  <div className="col-6"><span className="d-block text-secondary">Rooms available</span><strong>{data.property.pgAvailability.availableRooms}</strong></div>
+                  <div className="col-6"><span className="d-block text-secondary">Vacant rooms</span><strong>{data.property.pgAvailability.vacantRooms}</strong></div>
+                  <div className="col-6"><span className="d-block text-secondary">Available beds</span><strong>{data.property.pgAvailability.availableBeds}</strong></div>
+                  <div className="col-6"><span className="d-block text-secondary">Total rooms</span><strong>{data.property.pgAvailability.totalRooms}</strong></div>
+                </div>
+              </div>
+            )}
             {deal?.offerNote && (
               <p className="small bg-white rounded-3 p-3 mt-3 mb-0">{deal.offerNote}</p>
             )}
@@ -604,7 +738,7 @@ function Conversation({ user, propertyId, participant }) {
                 </div>
                 <div className="col-12">
                   <button className="btn btn-primary rounded-3 px-4" disabled={creatingOffer}>
-                    <BusyLabel busy={creatingOffer} label="Sending offer…">Send rental offer</BusyLabel>
+                    <BusyLabel busy={creatingOffer} label="Sending request…">{data.property.propertyType === "PG" ? "Request PG booking" : "Send rental offer"}</BusyLabel>
                   </button>
                 </div>
               </form>

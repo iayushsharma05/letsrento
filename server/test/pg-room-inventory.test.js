@@ -9,6 +9,7 @@ const {
   syncDynamicPhysicalRooms,
   syncPhysicalRooms,
   roomTypeSummary,
+  physicalInventorySummary,
   availableBedSlots,
   bookingCondition,
   reserveBedUpdate,
@@ -84,6 +85,33 @@ test("dynamic reservations offer valid beds for all four sharing capacities", ()
     assert.equal(roomUpdate.sharingType.$cond[1], sharingType);
     assert.equal(roomUpdate.capacity.$cond[1], capacity);
   }
+});
+
+test("PG physical inventory summary counts vacant rooms and remaining beds", () => {
+  const summary = physicalInventorySummary([
+    { capacity: 0, bookings: [], blockedBeds: [] },
+    {
+      capacity: 2,
+      sharingType: "double",
+      bookings: [{ status: "active", bedNumber: 1 }],
+      blockedBeds: [],
+    },
+    {
+      capacity: 1,
+      sharingType: "single",
+      bookings: [{ status: "active", bedNumber: 1 }],
+      blockedBeds: [],
+    },
+  ]);
+  assert.deepEqual(summary, {
+    totalRooms: 3,
+    vacantRooms: 1,
+    partiallyOccupiedRooms: 1,
+    fullRooms: 1,
+    availableRooms: 2,
+    availableBeds: 1,
+    unassignedRooms: 1,
+  });
 });
 
 test("dynamic PG model accepts the total-room inventory with all rent options", async () => {

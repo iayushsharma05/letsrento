@@ -70,7 +70,7 @@ Use HTTPS in production. The backend encrypts new chat bodies before saving them
 
 `render.yaml` provisions a stable, randomly generated 256-bit `MESSAGE_ENCRYPTION_KEY` for Render. The backend accepts Render's base64 encoding or a 64-character hexadecimal key. For other deployments, generate a secret once with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal and set it in the backend environment. Every backend using the same database needs the same value. Keep a secure backup separate from MongoDB. Never put this key in Git, a Vite variable, or client code. Replacing or losing the key makes previous encrypted messages unreadable; restore the original key if encrypted messages already exist before generating a replacement.
 
-The API uses HKDF-SHA-256 to derive a key for each message and AES-256-GCM to protect its text and authenticate the listing and participants. Missing or malformed keys disable sending. After deployment, check `/api/health` for `messageEncryptionConfigured: true` and confirm that an existing encrypted chat opens.
+The API uses HKDF-SHA-256 to derive a key for each message and AES-256-GCM to protect its text and authenticate the listing and participants. Chat supports up to four JPEG, PNG, or WebP images per message (3 MB each); image bytes are encrypted before storage and returned only to authenticated conversation participants. Missing or malformed keys disable sending. After deployment, check `/api/health` for `messageEncryptionConfigured: true` and confirm that an existing encrypted chat opens.
 
 ### Encrypt older messages
 

@@ -7,7 +7,9 @@ export const updateProperty = async (id, data) => (await api.patch(`/properties/
 export const getMessages = async (propertyId, participant, after) => (await api.get(`/messages/${propertyId}`, { params: { participant: participant || undefined, after } })).data;
 export const readConversation = async (propertyId, participant, messageIds) =>
   (await api.patch(`/messages/${propertyId}/read`, { participant, messageIds })).data;
-export const sendMessage = async (propertyId, data) => (await api.post(`/messages/${propertyId}`, data)).data;
+export const sendMessage = async (propertyId, data) => (await api.post(`/messages/${propertyId}`, data, { headers: { "Content-Type": "multipart/form-data" } })).data;
+export const getMessageImage = async (propertyId, messageId, attachmentIndex) =>
+  (await api.get(`/messages/${propertyId}/images/${messageId}/${attachmentIndex}`, { responseType: "blob" })).data;
 export const getConversations = async () => (await api.get("/messages/conversations")).data;
 export const getDeal = async (propertyId, renter) => (await api.get(`/deals/${propertyId}`, { params: renter ? { renter } : {} })).data;
 export const getMyOrders = async (view) => (await api.get("/deals/orders", { params: { view } })).data;

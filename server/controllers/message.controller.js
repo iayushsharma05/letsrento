@@ -6,16 +6,28 @@ const User = require("../models/User");
 const Notification = require("../models/Notification");
 const notifyUser = require("../services/notification.service");
 const { publishUpdate } = require("../services/live.service");
-const { messageEncryptionConfigured, encryptMessage, readMessageText } = require("../services/messageEncryption");
+const {
+  messageEncryptionConfigured,
+  encryptMessage,
+  readMessageText,
+  encryptMessageImage,
+  readMessageImage,
+} = require("../services/messageEncryption");
+const { roomTypeSummary, physicalInventorySummary } = require("../utils/pgRoomInventory");
 
 function publicMessage(message, text) {
-  const { _id, sender, createdAt, updatedAt, deliveredAt, seenAt } = message;
-  return { _id, sender, text, createdAt, updatedAt, deliveredAt, seenAt };
+  const { _id, sender, createdAt, updatedAt, deliveredAt, seenAt, kind } = message;
+  const attachments = (message.attachments || []).map((attachment, index) => ({
+    index,
+    mimeType: attachment.mimeType,
+    size: attachment.size,
+  }));
+  return { _id, sender, text, kind: kind || "text", attachments, createdAt, updatedAt, deliveredAt, seenAt };
 }
 
 function preview(message) {
   try {
-    return readMessageText(message);
+    return readMessageText(message).trim() || (message.kind === "image" ? "Image" : "Message");
   } catch {
     // One damaged message must not prevent the user from opening other threads.
     return "Message unavailable";
@@ -26,7 +38,11 @@ const conversation = async (req, res) => {
   try {
     const { userId } = req.auth;
     const property = await Property.findById(req.params.propertyId)
-      .select("title owner images propertyType roomCapacities sharingRates roomOptions")
+      .select([
+        "title owner images propertyType roomCapacities sharingRates roomOptions roomTypes pgInventoryMode",
+        "physicalRooms.roomTypeId physicalRooms.sharingType physicalRooms.capacity physicalRooms.manualBlocked",
+        "physicalRooms.blockedBeds physicalRooms.bookings.status physicalRooms.bookings.bedNumber physicalRooms.bookings.source",
+      ].join(" "))
       .lean();
     if (!property) return res.status(404).json({ success: false, message: "Property not found." });
     const isOwner = String(property.owner) === userId;
@@ -43,7 +59,7 @@ const conversation = async (req, res) => {
     if (Number.isFinite(after)) filter.updatedAt = { $gte: new Date(after) };
     const messages = other
       ? await Message.find(filter)
-        .select("text encryptedText property sender recipient createdAt updatedAt deliveredAt seenAt")
+        .select("text encryptedText property sender recipient createdAt updatedAt deliveredAt seenAt kind attachments.mimeType attachments.size")
         .sort({ createdAt: 1, _id: 1 }).lean()
       : [];
     const canIdentify = other && !Number.isFinite(after) && (!isOwner || messages.length ||
@@ -62,6 +78,13 @@ const conversation = async (req, res) => {
         roomCapacities: property.roomCapacities,
         sharingRates: property.sharingRates,
         roomOptions: property.roomOptions,
+        roomTypes: property.roomTypes?.length
+          ? roomTypeSummary(property.roomTypes, property.physicalRooms || [])
+          : property.roomTypes,
+        pgAvailability: property.propertyType === "PG" && property.physicalRooms?.length
+          ? physicalInventorySummary(property.physicalRooms)
+          : undefined,
+        pgInventoryMode: property.pgInventoryMode,
       },
       participant, messages: messages.map((message) => publicMessage(message, readMessageText(message))),
     });
@@ -77,6 +100,9 @@ const conversations = async (req, res) => {
     const [latest, unread] = await Promise.all([
       Message.aggregate([
         { $match: { $or: [{ sender: userId }, { recipient: userId }] } },
+          { $project: {
+            property: 1, sender: 1, recipient: 1, createdAt: 1, deliveredAt: 1, seenAt: 1, text: 1, encryptedText: 1, kind: 1,
+          } },
         { $sort: { createdAt: -1, _id: -1 } },
         { $group: {
           _id: { property: "$property", other: { $cond: [{ $eq: ["$sender", userId] }, "$recipient", "$sender"] } },
@@ -168,6 +194,20 @@ const readConversation = async (req, res) => {
   }
 };
 
+const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const hasValidImageSignature = (file) => {
+  if (!Buffer.isBuffer(file.buffer)) return false;
+  if (file.mimetype === "image/jpeg") {
+    return file.buffer[0] === 0xff && file.buffer[1] === 0xd8 && file.buffer[2] === 0xff;
+  }
+  if (file.mimetype === "image/png") {
+    return file.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  return file.mimetype === "image/webp"
+    && file.buffer.toString("ascii", 0, 4) === "RIFF"
+    && file.buffer.toString("ascii", 8, 12) === "WEBP";
+};
+
 const sendMessage = async (req, res) => {
   if (!messageEncryptionConfigured()) {
     return res.status(503).json({ success: false, message: "Chat encryption is unavailable. Please try again later." });
@@ -175,8 +215,16 @@ const sendMessage = async (req, res) => {
   try {
     const sender = req.auth.userId;
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
-    if (!text || text.length > 1000) {
+    const images = Array.isArray(req.files) ? req.files : [];
+    if ((!text && !images.length) || text.length > 1000) {
       return res.status(400).json({ success: false, message: "Enter a message of up to 1,000 characters." });
+    }
+    if (images.length > 4 || images.some((file) => (
+      !allowedImageTypes.has(file.mimetype)
+      || file.size > 3 * 1024 * 1024
+      || !hasValidImageSignature(file)
+    ))) {
+      return res.status(400).json({ success: false, message: "Attach up to four valid JPEG, PNG, or WebP images (3 MB maximum each)." });
     }
     const property = await Property.findById(req.params.propertyId).select("owner");
     if (!property) return res.status(404).json({ success: false, message: "Property not found." });
@@ -196,7 +244,16 @@ const sendMessage = async (req, res) => {
       }
     }
     const fields = { _id: new mongoose.Types.ObjectId(), property: property._id, sender, recipient };
-    const message = await Message.create({ ...fields, encryptedText: encryptMessage(fields, text) });
+    const message = await Message.create({
+      ...fields,
+      encryptedText: encryptMessage(fields, text),
+      kind: images.length ? "image" : "text",
+      attachments: images.map((file) => ({
+        encryptedData: encryptMessageImage(fields, file.buffer),
+        mimeType: file.mimetype,
+        size: file.size,
+      })),
+    });
     publishUpdate(sender, "sent");
     const notificationCreated = await notifyUser({
       recipient,
@@ -213,4 +270,42 @@ const sendMessage = async (req, res) => {
     });
   } catch (error) { res.status(500).json({ success: false, message: "Could not send message." }); }
 };
-module.exports = { conversation, conversations, sendMessage, readConversation, acknowledgeDelivery };
+
+const getMessageImage = async (req, res) => {
+  const { propertyId, messageId, attachmentIndex } = req.params;
+  if (![propertyId, messageId].every(mongoose.isObjectIdOrHexString)) {
+    return res.status(400).json({ success: false, message: "Invalid chat image." });
+  }
+  const index = Number(attachmentIndex);
+  if (!Number.isInteger(index) || index < 0 || index > 3) {
+    return res.status(404).json({ success: false, message: "Chat image not found." });
+  }
+  try {
+    const message = await Message.findOne({
+      _id: messageId,
+      property: propertyId,
+      $or: [{ sender: req.auth.userId }, { recipient: req.auth.userId }],
+    }).select("property sender recipient attachments.mimeType attachments.size +attachments.encryptedData").lean();
+    const attachment = message?.attachments?.[index];
+    if (!attachment || !allowedImageTypes.has(attachment.mimeType)) {
+      return res.status(404).json({ success: false, message: "Chat image not found." });
+    }
+    const encryptedData = Buffer.isBuffer(attachment.encryptedData)
+      ? attachment.encryptedData
+      : Buffer.from(attachment.encryptedData?.buffer || []);
+    const image = readMessageImage(message, encryptedData);
+    res.set({
+      "Cache-Control": "private, no-store",
+      "Content-Type": attachment.mimeType,
+      "Content-Length": String(image.length),
+      "Content-Disposition": "inline",
+      "X-Content-Type-Options": "nosniff",
+    });
+    return res.send(image);
+  } catch (error) {
+    console.error("Chat image retrieval failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not load this chat image." });
+  }
+};
+
+module.exports = { conversation, conversations, sendMessage, readConversation, acknowledgeDelivery, getMessageImage };

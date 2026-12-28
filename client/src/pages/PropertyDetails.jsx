@@ -237,8 +237,13 @@ const PropertyDetails = () => {
                 <div><span>Move-in</span><strong>{property.availableFrom ? new Date(property.availableFrom).toLocaleDateString("en-IN") : "Immediately"}</strong></div>
               </div>
               {ownListing ? <Link className="property-contact-primary" to="/seller/properties">Manage my listings</Link> : property.isAvailable ? (
-                <Link className="property-contact-primary" to={contactPath} state={user ? { propertyId: property._id } : undefined}>
-                  <i className="bi bi-telephone-fill" /> Contact owner
+                <Link
+                  className="property-contact-primary"
+                  to={contactPath}
+                  state={user ? { propertyId: property._id, bookPg: property.propertyType === "PG" } : undefined}
+                >
+                  <i className={property.propertyType === "PG" ? "bi bi-door-open-fill" : "bi bi-telephone-fill"} />
+                  {property.propertyType === "PG" ? "Choose sharing & book" : "Contact owner"}
                 </Link>
               ) : <p className="sold-message"><i className="bi bi-house-lock me-1" />{property.bookingStatus === "booked_offline" ? "This property was booked offline by the owner." : "Already booked by someone."}</p>}
               {ownerName && <p className="property-owner-line">

@@ -247,6 +247,33 @@ function roomTypeSummary(roomTypes, rooms) {
   });
 }
 
+function physicalInventorySummary(rooms = []) {
+  const summary = {
+    totalRooms: rooms.length,
+    vacantRooms: 0,
+    partiallyOccupiedRooms: 0,
+    fullRooms: 0,
+    availableRooms: 0,
+    availableBeds: 0,
+    unassignedRooms: 0,
+  };
+  for (const room of rooms) {
+    const active = (room.bookings || []).filter((booking) => booking.status === "active");
+    const occupiedBeds = new Set(active.map((booking) => Number(booking.bedNumber)));
+    const blockedBeds = (room.blockedBeds || []).filter((bed) => !occupiedBeds.has(Number(bed))).length;
+    const available = room.manualBlocked
+      ? 0
+      : Math.max(0, Number(room.capacity || 0) - active.length - blockedBeds);
+    if (!active.length && !room.manualBlocked) summary.vacantRooms += 1;
+    if (active.length && available) summary.partiallyOccupiedRooms += 1;
+    if (room.manualBlocked || (room.capacity > 0 && !available)) summary.fullRooms += 1;
+    if (!room.manualBlocked && (!room.sharingType || available > 0)) summary.availableRooms += 1;
+    summary.availableBeds += available;
+    if (!room.sharingType && !room.manualBlocked) summary.unassignedRooms += 1;
+  }
+  return summary;
+}
+
 function availableRoomNumbers(property, sharingType) {
   return [...new Set(availableBedSlots(property, sharingType).map((slot) => slot.roomNumber))];
 }
@@ -750,6 +777,7 @@ module.exports = {
   syncDynamicPhysicalRooms,
   syncPhysicalRooms,
   roomTypeSummary,
+  physicalInventorySummary,
   availableRoomNumbers,
   availableBedSlots,
   bookingCondition,
