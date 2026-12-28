@@ -160,6 +160,16 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
   }, [imageFiles]);
 
   const isOwner = data?.property.owner === user.id;
+  const isPgProperty = data?.property.propertyType === "PG" || Boolean(
+    data?.property.roomTypes?.length
+    || data?.property.roomCapacities?.length
+    || data?.property.roomOptions?.length
+  );
+  const hasPgOfferOptions = Boolean(
+    data?.property.roomTypes?.length
+    || data?.property.roomCapacities?.length
+    || data?.property.roomOptions?.length
+  );
   const isDealConfirmed = deal?.status === "confirmed";
   const canCreateOffer = !isOwner && (!deal || ["rejected", "cancelled"].includes(deal.status));
   const dealStatus = isDealConfirmed
@@ -230,6 +240,23 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
     let active = true;
     setChatError("");
     getMessages(propertyId, participant).then(async (result) => {
+      if (!result.property.propertyType) {
+        try {
+          const { property: listing } = await getProperty(propertyId);
+          result.property = {
+            ...result.property,
+            propertyType: listing.propertyType,
+            roomTypes: result.property.roomTypes?.length ? result.property.roomTypes : listing.roomTypes,
+            roomCapacities: result.property.roomCapacities?.length ? result.property.roomCapacities : listing.roomCapacities,
+            sharingRates: result.property.sharingRates?.length ? result.property.sharingRates : listing.sharingRates,
+            roomOptions: result.property.roomOptions?.length ? result.property.roomOptions : listing.roomOptions,
+            pgInventoryMode: result.property.pgInventoryMode || listing.pgInventoryMode,
+            pgAvailability: result.property.pgAvailability || listing.pgAvailability,
+          };
+        } catch (error) {
+          if (active) toast.error(error.response?.data?.message || "Could not load property rental options.");
+        }
+      }
       if (!active) return;
       const owner = result.property.owner === user.id;
       cursor.current = latestChange(result.messages);
@@ -254,7 +281,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
   }, [propertyId, participant, user.id, navigate, retry]);
 
   useEffect(() => {
-    if (data?.property.propertyType !== "PG") return;
+    if (!isPgProperty) return;
     if (data.property.roomTypes?.length) {
       const availableTypes = data.property.roomTypes.filter((option) => option.availableBeds > 0);
       const nextSharing = availableTypes.some((option) => option.sharingType === sharingType)
@@ -293,7 +320,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
       setSharingType(nextOption?.sharing || "");
       if (nextOption) setOfferAmount(String(nextOption.rent));
     }
-  }, [data?.property, sharingType, roomCapacity, offerAmount]);
+  }, [data?.property, isPgProperty, sharingType, roomCapacity, offerAmount]);
 
   const refreshDeal = useCallback(async () => {
     try {
@@ -483,7 +510,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
         offerAmount,
         moveInDate,
         offerNote,
-        sharingType: data.property.propertyType === "PG" ? sharingType : undefined,
+        sharingType: isPgProperty ? sharingType : undefined,
         roomTypeId: data.property.roomTypes?.length ? sharingType : undefined,
         roomCapacity: data.property.roomCapacities?.length ? Number(roomCapacity) : undefined,
       });
@@ -619,7 +646,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
             {deal?.roomNumber && <p className="small mb-1">Assigned room · {deal.roomNumber}, bed {deal.bedNumber}</p>}
             {deal?.moveInDate && <p className="small mb-1">Move-in · {moveDate(deal.moveInDate)}</p>}
             {!isDealConfirmed && <p className="small mt-2">Contact numbers unlock when both sides confirm the deal.</p>}
-            {isDealConfirmed && data.property.propertyType === "PG" && data.property.pgAvailability && (
+            {isDealConfirmed && isPgProperty && data.property.pgAvailability && (
               <div className="mt-3 p-3 bg-white rounded-3 border" aria-live="polite">
                 <h3 className="h6 fw-bold mb-2">PG availability after confirmation</h3>
                 <div className="row g-2 small">
@@ -676,9 +703,15 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
               </div>
             )}
 
-            {canCreateOffer && (
+            {canCreateOffer && isPgProperty && !hasPgOfferOptions && (
+              <p className="alert alert-info mt-3" role="status">
+                PG sharing options have not been configured for this listing yet. The owner needs to update the room inventory before booking offers can be sent.
+              </p>
+            )}
+
+            {canCreateOffer && (!isPgProperty || hasPgOfferOptions) && (
               <form className="row g-2 mt-2" onSubmit={handleCreateOffer}>
-                {data.property.propertyType === "PG" && data.property.roomTypes?.length > 0 ? <>
+                {isPgProperty && data.property.roomTypes?.length > 0 ? <>
                   <div className="col-12">
                     <label className="form-label small fw-semibold" htmlFor="offer-sharing">Select sharing type</label>
                     <select id="offer-sharing" className="form-select" value={sharingType} onChange={(event) => {
@@ -694,7 +727,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
                     </select>
                     {sharingType && <small className="text-secondary">One renter is assigned one bed in a {sharingPeople[sharingType]}-person room.</small>}
                   </div>
-                </> : data.property.propertyType === "PG" && data.property.roomCapacities?.length > 0 ? <>
+                </> : isPgProperty && data.property.roomCapacities?.length > 0 ? <>
                   <div className="col-12">
                     <label className="form-label small fw-semibold" htmlFor="offer-sharing">Choose your room sharing</label>
                     <select id="offer-sharing" className="form-select" value={sharingType} onChange={(event) => {
@@ -733,21 +766,21 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
                     </select>
                     {roomCapacity && <small className="text-secondary">Each confirmed renter fills one spot. Room availability decreases when all {sharingPeople[sharingType]} sharing spots are filled.</small>}
                   </div>
-                </> : data.property.propertyType === "PG" && <div className="col-12">
+                </> : isPgProperty && <div className="col-12">
                   <label className="form-label small fw-semibold" htmlFor="offer-sharing">PG room sharing</label>
                   <select id="offer-sharing" className="form-select" value={sharingType} onChange={(event) => {
-                    const selected = data.property.roomOptions.find((option) => option.sharing === event.target.value);
+                    const selected = data.property.roomOptions?.find((option) => option.sharing === event.target.value);
                     setSharingType(event.target.value);
                     if (selected) setOfferAmount(String(selected.rent));
                   }} required>
                     <option value="">Choose sharing option</option>
-                    {data.property.roomOptions?.map((option) => <option key={option.sharing} value={option.sharing} disabled={option.availableRooms < 1}>
+                    {(data.property.roomOptions || []).map((option) => <option key={option.sharing} value={option.sharing} disabled={option.availableRooms < 1}>
                       {sharingLabel[option.sharing]} sharing · ₹{Number(option.rent).toLocaleString("en-IN")}/mo · {option.availableRooms} available
                     </option>)}
                   </select>
                 </div>}
                 <div className="col-12">
-                  <label className="form-label small fw-semibold" htmlFor="offer-amount">{data.property.propertyType === "PG" ? "Monthly rent for this renter (₹)" : "Monthly rent offer (₹)"}</label>
+                  <label className="form-label small fw-semibold" htmlFor="offer-amount">{isPgProperty ? "Monthly rent for this renter (₹)" : "Monthly rent offer (₹)"}</label>
                   <input id="offer-amount" type="number" min="1" className="form-control" value={offerAmount} onChange={(event) => setOfferAmount(event.target.value)} readOnly={Boolean(data.property.roomTypes?.length)} required />
                 </div>
                 <div className="col-12">
@@ -760,7 +793,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
                 </div>
                 <div className="col-12">
                   <button className="btn btn-primary rounded-3 px-4" disabled={creatingOffer}>
-                    <BusyLabel busy={creatingOffer} label="Sending request…">{data.property.propertyType === "PG" ? "Request PG booking" : "Send rental offer"}</BusyLabel>
+                    <BusyLabel busy={creatingOffer} label="Sending request…">{isPgProperty ? "Request PG booking" : "Send rental offer"}</BusyLabel>
                   </button>
                 </div>
               </form>
