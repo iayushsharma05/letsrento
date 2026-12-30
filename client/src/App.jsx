@@ -21,6 +21,7 @@ import CompleteProfile from "./pages/CompleteProfile";
 import VerifyPhone from "./auth/pages/VerifyPhone";
 import Notifications from "./pages/Notifications";
 import PaymentReturn from "./pages/PaymentReturn";
+import AdminPayments from "./pages/AdminPayments";
 import LocationIntelligence from "./pages/LocationIntelligence";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
@@ -87,6 +88,7 @@ function AppRoutes() {
       <Route path="/messages/:propertyId" element={<LegacyMessageRedirect />} />
       <Route path="/messages" element={<Inbox />} />
       <Route path="/payments" element={<PaymentReturn />} />
+      <Route path="/admin/payments" element={<RoleRoute role="admin"><AdminPayments /></RoleRoute>} />
       <Route path="/notifications" element={<Notifications />} />
     </Route>
     <Route path="*" element={<NotFound />} />

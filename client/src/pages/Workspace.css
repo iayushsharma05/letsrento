@@ -389,3 +389,40 @@
   .location-destination-card { grid-template-columns: auto 1fr; }
   .location-destination-card .btn { grid-column: 1/-1; }
 }
+
+/* Direct UPI QR donation UI */
+.upi-donation-card { background: var(--card); border-color: var(--line) !important; color: var(--ink); }
+.upi-method-tabs { display: inline-flex; gap: 6px; padding: 4px; border-radius: 10px; background: var(--tint); border: 1px solid var(--line); }
+.upi-method-tabs button {
+  border: 0; border-radius: 7px; padding: 6px 12px; font-size: .84rem; font-weight: 700;
+  background: transparent; color: var(--muted);
+}
+.upi-method-tabs button.active { background: var(--card); color: var(--primary); box-shadow: 0 1px 4px rgb(0 0 0 / 10%); }
+.upi-qr-panel {
+  display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start;
+  padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint);
+}
+.upi-qr-image-wrap { text-align: center; }
+.upi-qr-image { width: 100%; max-width: 196px; height: auto; border-radius: 10px; background: #fff; padding: 6px; border: 1px solid var(--line); }
+.upi-qr-placeholder {
+  width: 196px; height: 196px; display: grid; place-items: center;
+  border-radius: 10px; background: var(--card); color: var(--muted); border: 1px dashed var(--line); font-size: .85rem;
+}
+.upi-copy-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; margin-bottom: 6px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line); font-size: .86rem; overflow-wrap: anywhere;
+}
+.upi-status-card {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px;
+  border-radius: 12px; border: 1px solid var(--teal-line); background: var(--seafoam); color: var(--ink);
+}
+.upi-status-card > i { font-size: 1.4rem; color: var(--primary); line-height: 1.2; }
+.upi-box-notice {
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--tint); color: var(--muted); font-size: .86rem;
+}
+@media (max-width: 640px) {
+  .upi-qr-panel { grid-template-columns: 1fr; }
+  .upi-qr-image-wrap { max-width: 220px; margin: 0 auto; }
+}

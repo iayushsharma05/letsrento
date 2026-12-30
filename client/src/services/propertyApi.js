@@ -34,7 +34,11 @@ export const savePushSubscription = async (subscription) => (await api.post("/no
 export const removePushSubscription = async (endpoint) => (await api.delete("/notifications/push-subscriptions", { data: { endpoint } })).data;
 export const getDonationStatus = async (dealId) => (await api.get(`/payments/deals/${dealId}/donation`)).data;
 export const createDonationOrder = async (dealId, amount) => (await api.post(`/payments/deals/${dealId}/donation`, { amount })).data;
+export const createUpiDonation = async (dealId, amount) => (await api.post(`/payments/deals/${dealId}/donation/upi`, { amount })).data;
+export const submitUpiUtr = async (dealId, utr) => (await api.post(`/payments/deals/${dealId}/donation/upi/utr`, { utr })).data;
 export const verifyDonationOrder = async (orderId) => (await api.post(`/payments/donations/${encodeURIComponent(orderId)}/verify`)).data;
+export const listAdminDonations = async (status = "pending_verification") => (await api.get("/payments/admin/donations", { params: { status } })).data;
+export const verifyAdminUpiDonation = async (donationId, action, reason = "") => (await api.post(`/payments/admin/donations/${encodeURIComponent(donationId)}/verify`, { action, reason })).data;
 export const archiveProperty = async (propertyId) => (await api.post(`/properties/${propertyId}/archive`)).data;
 export const repostProperty = async (propertyId) => (await api.post(`/properties/${propertyId}/repost`)).data;
 export const bookPropertyOffline = async (propertyId) => (await api.post(`/properties/${propertyId}/book-offline`)).data;

@@ -12,7 +12,16 @@ const {
   getCashfreeOrder,
 } = require("../services/cashfree.service");
 
-const donationAmounts = new Set([500, 1000, 1500, 2000]);
+const MIN_DONATION_AMOUNT = 1;
+const MAX_DONATION_AMOUNT = 100000;
+
+const parseDonationAmount = (raw) => {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < MIN_DONATION_AMOUNT || value > MAX_DONATION_AMOUNT) {
+    return null;
+  }
+  return value;
+};
 class DonationReturnUrlConfigurationError extends Error {}
 
 const getDonationReturnOrigin = () => {
@@ -29,11 +38,71 @@ const getDonationReturnOrigin = () => {
   throw new DonationReturnUrlConfigurationError("Set DONATION_RETURN_ORIGIN to the public HTTPS frontend origin.");
 };
 
+const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+const UTR_REGEX = /^[A-Z0-9]{10,22}$/;
+
+const getUpiConfig = () => {
+  const upiId = String(process.env.UPI_ID || "").trim();
+  const payeeName = String(process.env.UPI_PAYEE_NAME || "LetsRento").trim().slice(0, 60) || "LetsRento";
+  return {
+    configured: UPI_ID_REGEX.test(upiId),
+    upiId: UPI_ID_REGEX.test(upiId) ? upiId : "",
+    payeeName,
+  };
+};
+
+const isCashfreeConfigured = () => Boolean(
+  String(process.env.CASHFREE_APP_ID || "").trim()
+  && String(process.env.CASHFREE_SECRET_KEY || "").trim()
+);
+
+const buildUpiUri = ({ upiId, payeeName, amount, reference, note }) => {
+  const query = [
+    `pa=${encodeURIComponent(upiId)}`,
+    `pn=${encodeURIComponent(payeeName)}`,
+    `am=${Number(amount).toFixed(2)}`,
+    "cu=INR",
+    `tn=${encodeURIComponent(note)}`,
+    `tr=${encodeURIComponent(reference)}`,
+  ].join("&");
+  return `upi://pay?${query}`;
+};
+
 const donationView = (donation) => ({
   amount: donation.amount,
   status: donation.status,
+  paymentMethod: donation.paymentMethod || "cashfree",
+  upiReference: donation.upiReference || null,
+  utr: donation.utr || null,
+  utrSubmittedAt: donation.utrSubmittedAt || null,
+  rejectionReason: donation.rejectionReason || null,
   paidAt: donation.paidAt || null,
+  verifiedAt: donation.verifiedAt || null,
 });
+
+const buildUpiPayload = (donation, upiConfig) => {
+  if (!upiConfig.configured || !donation?.upiReference) return null;
+  const note = `LetsRento donation ${donation.upiReference}`;
+  return {
+    upiId: upiConfig.upiId,
+    payeeName: upiConfig.payeeName,
+    amount: donation.amount,
+    reference: donation.upiReference,
+    note,
+    upiUri: buildUpiUri({
+      upiId: upiConfig.upiId,
+      payeeName: upiConfig.payeeName,
+      amount: donation.amount,
+      reference: donation.upiReference,
+      note,
+    }),
+  };
+};
+
+const requireAdmin = async (userId) => {
+  const user = await User.findById(userId).select("role").lean();
+  return user?.role === "admin";
+};
 
 const loadConfirmedDeal = async (dealId, userId) => {
   if (!mongoose.isValidObjectId(dealId)) return { error: { status: 400, message: "Invalid deal." } };
@@ -64,9 +133,24 @@ const getDonationStatus = async (req, res) => {
     const context = await loadConfirmedDeal(req.params.dealId, req.auth.userId);
     if (context.error) return res.status(context.error.status).json({ success: false, message: context.error.message });
     const donation = await Donation.findOne({ deal: context.deal._id, donor: req.auth.userId });
-    // A mobile browser may never have made it back from the payment page.
-    if (donation?.status === "pending") return verifyStoredDonation(donation, res);
-    return res.json({ success: true, donation: donation ? donationView(donation) : null });
+    const upiConfig = getUpiConfig();
+    const methods = {
+      upiConfigured: upiConfig.configured,
+      cashfreeConfigured: isCashfreeConfigured(),
+    };
+    // A mobile browser may never have made it back from the Cashfree payment page.
+    if (donation && (donation.paymentMethod || "cashfree") === "cashfree" && donation.status === "pending") {
+      return verifyStoredDonation(donation, res);
+    }
+    const upi = donation?.paymentMethod === "upi" && ["pending", "rejected"].includes(donation.status)
+      ? buildUpiPayload(donation, upiConfig)
+      : null;
+    return res.json({
+      success: true,
+      donation: donation ? donationView(donation) : null,
+      ...(upi ? { upi } : {}),
+      ...methods,
+    });
   } catch (error) {
     console.error("Donation status lookup failed:", error?.name || "Error");
     return res.status(500).json({ success: false, message: "Could not load donation status." });
@@ -74,9 +158,12 @@ const getDonationStatus = async (req, res) => {
 };
 
 const createDonationOrder = async (req, res) => {
-  const amount = Number(req.body.amount);
-  if (!donationAmounts.has(amount)) {
-    return res.status(400).json({ success: false, message: "Choose a donation of ₹500, ₹1,000, ₹1,500, or ₹2,000." });
+  const amount = parseDonationAmount(req.body.amount);
+  if (amount === null) {
+    return res.status(400).json({
+      success: false,
+      message: `Enter a whole rupee amount between ₹${MIN_DONATION_AMOUNT} and ₹${MAX_DONATION_AMOUNT.toLocaleString("en-IN")}.`,
+    });
   }
 
   let context;
@@ -96,8 +183,11 @@ const createDonationOrder = async (req, res) => {
     if (existing?.status === "paid") {
       return res.status(409).json({ success: false, message: "Your donation for this deal has already been received." });
     }
+    if (existing?.status === "pending_verification") {
+      return res.status(409).json({ success: false, message: "Your UPI payment reference is awaiting verification." });
+    }
     const returnOrigin = getDonationReturnOrigin();
-    if (existing?.status === "pending") {
+    if (existing?.status === "pending" && (existing.paymentMethod || "cashfree") === "cashfree") {
       return verifyStoredDonation(existing, res, returnOrigin);
     }
     if (existing?.status === "creating" && Date.now() - existing.updatedAt.getTime() < 30000) {
@@ -109,8 +199,8 @@ const createDonationOrder = async (req, res) => {
       donation = await Donation.findOneAndUpdate(
         { _id: existing._id, status: existing.status, updatedAt: existing.updatedAt },
         {
-          $set: { status: "creating", cashfreeOrderId, amount, property: context.property._id },
-          $unset: { paymentSessionId: "", paidAt: "" },
+          $set: { status: "creating", cashfreeOrderId, paymentMethod: "cashfree", amount, property: context.property._id },
+          $unset: { paymentSessionId: "", paidAt: "", upiReference: "", utr: "", utrSubmittedAt: "", verifiedAt: "", verifiedBy: "", rejectionReason: "" },
         },
         { returnDocument: "after", runValidators: true }
       );
@@ -122,6 +212,7 @@ const createDonationOrder = async (req, res) => {
           property: context.property._id,
           donor: req.auth.userId,
           cashfreeOrderId,
+          paymentMethod: "cashfree",
           amount,
           status: "creating",
         });
@@ -352,4 +443,290 @@ const cashfreePaymentWebhook = async (req, res) => {
   }
 };
 
-module.exports = { getDonationStatus, createDonationOrder, verifyDonationOrder, cashfreePaymentWebhook };
+const createUpiDonation = async (req, res) => {
+  const amount = parseDonationAmount(req.body.amount);
+  if (amount === null) {
+    return res.status(400).json({
+      success: false,
+      message: `Enter a whole rupee amount between ₹${MIN_DONATION_AMOUNT} and ₹${MAX_DONATION_AMOUNT.toLocaleString("en-IN")}.`,
+    });
+  }
+  const upiConfig = getUpiConfig();
+  if (!upiConfig.configured) {
+    return res.status(503).json({
+      success: false,
+      message: "Direct UPI is not configured yet. Set a valid UPI_ID in server/.env.",
+    });
+  }
+
+  try {
+    const context = await loadConfirmedDeal(req.params.dealId, req.auth.userId);
+    if (context.error) return res.status(context.error.status).json({ success: false, message: context.error.message });
+
+    const existing = await Donation.findOne({ deal: context.deal._id, donor: req.auth.userId });
+    if (existing?.status === "paid") {
+      return res.status(409).json({ success: false, message: "Your donation for this deal has already been received." });
+    }
+    if (existing?.status === "pending_verification") {
+      return res.status(409).json({
+        success: false,
+        message: "Your UPI UTR is already submitted and awaiting verification.",
+        donation: donationView(existing),
+      });
+    }
+
+    const upiReference = `LR${randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+    const orderId = `upi_${randomUUID().replace(/-/g, "")}`;
+    let donation;
+    if (existing) {
+      donation = await Donation.findOneAndUpdate(
+        { _id: existing._id, status: { $in: ["creating", "pending", "failed", "rejected"] } },
+        {
+          $set: {
+            paymentMethod: "upi",
+            cashfreeOrderId: orderId,
+            upiReference,
+            amount,
+            property: context.property._id,
+            status: "pending",
+          },
+          $unset: { paymentSessionId: "", utr: "", utrSubmittedAt: "", paidAt: "", verifiedAt: "", verifiedBy: "", rejectionReason: "" },
+        },
+        { returnDocument: "after", runValidators: true }
+      );
+      if (!donation) {
+        return res.status(409).json({ success: false, message: "Your donation status just changed. Refresh and try again." });
+      }
+    } else {
+      try {
+        donation = await Donation.create({
+          deal: context.deal._id,
+          property: context.property._id,
+          donor: req.auth.userId,
+          paymentMethod: "upi",
+          cashfreeOrderId: orderId,
+          upiReference,
+          amount,
+          status: "pending",
+        });
+      } catch (error) {
+        if (error.code === 11000) {
+          return res.status(409).json({ success: false, message: "A donation for this deal already exists. Refresh and try again." });
+        }
+        throw error;
+      }
+    }
+
+    return res.json({
+      success: true,
+      donation: donationView(donation),
+      upi: buildUpiPayload(donation, upiConfig),
+    });
+  } catch (error) {
+    console.error("UPI donation creation failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not prepare the UPI payment QR." });
+  }
+};
+
+const submitUpiUtr = async (req, res) => {
+  const normalizedUtr = String(req.body.utr || "").replace(/\s+/g, "").toUpperCase();
+  if (!UTR_REGEX.test(normalizedUtr)) {
+    return res.status(400).json({
+      success: false,
+      message: "Enter a valid 12-digit UPI UTR / transaction reference number (10–22 letters or digits).",
+    });
+  }
+
+  try {
+    const context = await loadConfirmedDeal(req.params.dealId, req.auth.userId);
+    if (context.error) return res.status(context.error.status).json({ success: false, message: context.error.message });
+
+    const donation = await Donation.findOne({ deal: context.deal._id, donor: req.auth.userId });
+    if (!donation || donation.paymentMethod !== "upi") {
+      return res.status(404).json({ success: false, message: "Start a UPI donation first to generate your QR code." });
+    }
+    if (donation.status === "paid") {
+      return res.status(409).json({ success: false, message: "Your donation has already been verified." });
+    }
+    if (donation.status === "pending_verification") {
+      return res.status(409).json({
+        success: false,
+        message: "A UTR has already been submitted and is awaiting admin verification.",
+        donation: donationView(donation),
+      });
+    }
+
+    const duplicate = await Donation.findOne({ utr: normalizedUtr, _id: { $ne: donation._id } }).select("_id").lean();
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        message: "This UTR / transaction reference has already been submitted for another payment.",
+      });
+    }
+
+    let updated;
+    try {
+      updated = await Donation.findOneAndUpdate(
+        { _id: donation._id, status: { $in: ["pending", "rejected"] } },
+        {
+          $set: {
+            utr: normalizedUtr,
+            utrSubmittedAt: new Date(),
+            status: "pending_verification",
+          },
+          $unset: { rejectionReason: "", verifiedAt: "", verifiedBy: "" },
+        },
+        { returnDocument: "after", runValidators: true }
+      );
+    } catch (error) {
+      if (error.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          message: "This UTR / transaction reference has already been submitted.",
+        });
+      }
+      throw error;
+    }
+    if (!updated) {
+      return res.status(409).json({ success: false, message: "Could not submit UTR right now. Refresh and try again." });
+    }
+
+    await notifyUser({
+      recipient: donation.donor,
+      actor: donation.donor,
+      property: donation.property,
+      type: "donation_received",
+      text: `Your ₹${donation.amount.toLocaleString("en-IN")} UPI reference (${normalizedUtr}) was submitted and is awaiting verification.`,
+    });
+
+    return res.json({
+      success: true,
+      message: "UTR submitted! We will mark your donation as received once verified against our bank statement.",
+      donation: donationView(updated),
+    });
+  } catch (error) {
+    console.error("UPI UTR submission failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not submit your UTR right now." });
+  }
+};
+
+const listAdminDonations = async (req, res) => {
+  try {
+    if (!(await requireAdmin(req.auth.userId))) {
+      return res.status(403).json({ success: false, message: "Admin access is required." });
+    }
+    const allowedStatuses = new Set(["pending_verification", "paid", "rejected", "pending", "all"]);
+    const requested = String(req.query.status || "pending_verification");
+    const statusFilter = allowedStatuses.has(requested) ? requested : "pending_verification";
+    const query = statusFilter === "all" ? {} : { status: statusFilter };
+
+    const donations = await Donation.find(query)
+      .sort({ utrSubmittedAt: -1, updatedAt: -1 })
+      .limit(100)
+      .populate("donor", "firstName lastName email phone mobile")
+      .populate("property", "title city locality")
+      .lean();
+
+    return res.json({
+      success: true,
+      upiConfigured: getUpiConfig().configured,
+      donations: donations.map((d) => ({
+        _id: d._id,
+        deal: d.deal,
+        property: d.property ? { _id: d.property._id, title: d.property.title, city: d.property.city, locality: d.property.locality } : null,
+        donor: d.donor ? {
+          _id: d.donor._id,
+          name: [d.donor.firstName, d.donor.lastName].filter(Boolean).join(" ").trim() || "User",
+          email: d.donor.email || "",
+          phone: d.donor.mobile || d.donor.phone || "",
+        } : null,
+        paymentMethod: d.paymentMethod || "cashfree",
+        amount: d.amount,
+        status: d.status,
+        upiReference: d.upiReference || null,
+        utr: d.utr || null,
+        utrSubmittedAt: d.utrSubmittedAt || null,
+        rejectionReason: d.rejectionReason || null,
+        paidAt: d.paidAt || null,
+        verifiedAt: d.verifiedAt || null,
+        createdAt: d.createdAt,
+      })),
+    });
+  } catch (error) {
+    console.error("Admin donation list failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not load donations." });
+  }
+};
+
+const verifyAdminUpiDonation = async (req, res) => {
+  try {
+    if (!(await requireAdmin(req.auth.userId))) {
+      return res.status(403).json({ success: false, message: "Admin access is required." });
+    }
+    const { donationId } = req.params;
+    if (!mongoose.isValidObjectId(donationId)) {
+      return res.status(400).json({ success: false, message: "Invalid donation ID." });
+    }
+    const action = String(req.body.action || "").trim();
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({ success: false, message: "Action must be 'approve' or 'reject'." });
+    }
+    const reason = String(req.body.reason || "").trim().slice(0, 300);
+
+    const now = new Date();
+    const update = action === "approve"
+      ? {
+        $set: { status: "paid", paidAt: now, verifiedAt: now, verifiedBy: req.auth.userId },
+        $unset: { rejectionReason: "" },
+      }
+      : {
+        $set: {
+          status: "rejected",
+          verifiedAt: now,
+          verifiedBy: req.auth.userId,
+          rejectionReason: reason || "Payment could not be matched with our bank statement.",
+        },
+      };
+
+    const updated = await Donation.findOneAndUpdate(
+      { _id: donationId, paymentMethod: "upi", status: "pending_verification" },
+      update,
+      { returnDocument: "after", runValidators: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ success: false, message: "No pending UPI donation found with this ID." });
+    }
+
+    await notifyUser({
+      recipient: updated.donor,
+      actor: req.auth.userId,
+      property: updated.property,
+      type: "donation_received",
+      text: action === "approve"
+        ? `Your ₹${updated.amount.toLocaleString("en-IN")} UPI donation (UTR ${updated.utr}) was verified. Thank you!`
+        : `Your ₹${updated.amount.toLocaleString("en-IN")} UPI submission (UTR ${updated.utr}) could not be verified. ${updated.rejectionReason}`,
+    });
+
+    return res.json({
+      success: true,
+      message: action === "approve" ? "UPI donation approved and marked paid." : "UPI submission rejected.",
+      donation: donationView(updated),
+    });
+  } catch (error) {
+    console.error("Admin UPI verification failed:", error?.name || "Error");
+    return res.status(500).json({ success: false, message: "Could not update donation verification status." });
+  }
+};
+
+module.exports = {
+  getDonationStatus,
+  createDonationOrder,
+  verifyDonationOrder,
+  cashfreePaymentWebhook,
+  createUpiDonation,
+  submitUpiUtr,
+  listAdminDonations,
+  verifyAdminUpiDonation,
+  buildUpiUri,
+  getUpiConfig,
+};
