@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { acceptOffer, cancelPgBooking, confirmDeal, createDonationOrder, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessageImage, getMessages, getProperty, rejectOffer, sendMessage } from "../services/propertyApi";
+import { acceptOffer, cancelPgBooking, confirmDeal, createOffer, getConfirmedDealContact, getConversations, getDeal, getDonationStatus, getMessageImage, getMessages, getProperty, rejectOffer, sendMessage } from "../services/propertyApi";
 import { useAuth } from "../context/AuthContext";
 import { BusyLabel, SkeletonRows } from "../components/LoadingStates";
 import UpiDonationBox from "../components/UpiDonationBox";
@@ -158,10 +158,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
   const [confirmedContact, setConfirmedContact] = useState(null);
   const [donation, setDonation] = useState(null);
   const [donationUpi, setDonationUpi] = useState(null);
-  const [donationMethods, setDonationMethods] = useState({ upiConfigured: false, cashfreeConfigured: false });
-  const [donationTab, setDonationTab] = useState("upi");
-  const [cashfreeAmount, setCashfreeAmount] = useState("500");
-  const [donationLoading, setDonationLoading] = useState(false);
+  const [upiConfigured, setUpiConfigured] = useState(false);
   const [donationStatusLoading, setDonationStatusLoading] = useState(false);
   const [confirmedContactLoading, setConfirmedContactLoading] = useState(false);
   const [text, setText] = useState("");
@@ -222,17 +219,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
         if (!active) return;
         setDonation(result.donation || null);
         setDonationUpi(result.upi || null);
-        setDonationMethods({
-          upiConfigured: Boolean(result.upiConfigured),
-          cashfreeConfigured: Boolean(result.cashfreeConfigured),
-        });
-        if (result.donation?.paymentMethod === "cashfree" && result.donation?.status === "pending") {
-          setDonationTab("cashfree");
-        } else if (result.donation?.paymentMethod === "upi" || result.upiConfigured) {
-          setDonationTab("upi");
-        } else if (result.cashfreeConfigured) {
-          setDonationTab("cashfree");
-        }
+        setUpiConfigured(Boolean(result.upiConfigured));
         if (result.donation?.status === "paid") {
           toast.success("Your optional donation was received.");
           window.dispatchEvent(new Event("letsrento:notifications-updated"));
@@ -247,6 +234,42 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
 
     return () => { active = false; };
   }, [deal?._id, isDealConfirmed]);
+
+  // Live SSE update + gentle polling while awaiting manual UPI verification.
+  useEffect(() => {
+    if (!isDealConfirmed || !deal?._id || donation?.status !== "pending_verification") {
+      return undefined;
+    }
+    let active = true;
+    const refreshDonation = () => {
+      if (document.hidden) return;
+      getDonationStatus(deal._id)
+        .then((result) => {
+          if (!active) return;
+          const next = result.donation || null;
+          setDonation(next);
+          setDonationUpi(result.upi || null);
+          if (next?.status === "paid") {
+            toast.success("Your UPI donation was verified! Thank you.");
+            window.dispatchEvent(new Event("letsrento:notifications-updated"));
+          } else if (next?.status === "rejected") {
+            toast.error("Your UPI submission could not be verified. Check the reason in chat.");
+            window.dispatchEvent(new Event("letsrento:notifications-updated"));
+          }
+        })
+        .catch(() => {});
+    };
+    const onLive = (event) => {
+      if (["donation", "donation_received", "resume"].includes(event.detail)) refreshDonation();
+    };
+    window.addEventListener("letsrento:live", onLive);
+    const timer = window.setInterval(refreshDonation, 10000);
+    return () => {
+      active = false;
+      window.removeEventListener("letsrento:live", onLive);
+      window.clearInterval(timer);
+    };
+  }, [deal?._id, isDealConfirmed, donation?.status]);
 
   useEffect(() => {
     if (!isDealConfirmed) {
@@ -510,34 +533,6 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
     }
   };
 
-  const handleDonation = async (rawAmount) => {
-    const amount = Number(rawAmount);
-    if (!Number.isInteger(amount) || amount < 1 || amount > 100000) {
-      return toast.error("Enter a whole rupee amount between ₹1 and ₹1,00,000.");
-    }
-    try {
-      setDonationLoading(true);
-      const order = await createDonationOrder(deal._id, amount);
-      setDonation(order.donation || null);
-      if (order.donation?.status === "paid") {
-        window.dispatchEvent(new Event("letsrento:notifications-updated"));
-        return toast.success("Your optional donation was received.");
-      }
-      if (!order.paymentSessionId) return toast.error("This checkout expired. Please select a donation amount again.");
-      const { load: loadCashfree } = await import("@cashfreepayments/cashfree-js");
-      const cashfree = await loadCashfree({ mode: "sandbox" });
-      if (!cashfree) throw new Error("Cashfree checkout could not be loaded. Please try again.");
-      await cashfree.checkout({
-        paymentSessionId: order.paymentSessionId,
-        redirectTarget: "_self",
-      });
-    } catch (error) {
-      toast.error(error.response?.data?.message || error.message || "Could not start donation checkout.");
-    } finally {
-      setDonationLoading(false);
-    }
-  };
-
   const handleOfferDecision = async (accept) => {
     try {
       setDealAction(accept ? "accept" : "reject");
@@ -742,123 +737,20 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
             {isDealConfirmed && (
               <div className="mt-3 p-3 rounded-3 border upi-donation-card">
                 <h3 className="h6 fw-bold mb-1"><i className="bi bi-heart text-danger me-1" />Optional donation to LetsRento</h3>
-                <p className="small text-secondary mb-2">A voluntary contribution only; no payment is required to confirm the rental.</p>
+                <p className="small text-secondary mb-2">A voluntary contribution only; no payment is required to confirm the rental. Pay directly via UPI (0% fee).</p>
                 {donationStatusLoading ? (
                   <SkeletonRows count={1} />
-                ) : donation?.status === "paid" ? (
-                  <p className="text-success fw-semibold mb-0">
-                    Thank you. Your ₹{Number(donation.amount).toLocaleString("en-IN")} donation
-                    {donation.utr ? ` (UTR ${donation.utr})` : ""} was received.
-                  </p>
-                ) : donation?.status === "pending_verification" ? (
+                ) : (
                   <UpiDonationBox
                     dealId={deal._id}
                     donation={donation}
                     initialUpi={donationUpi}
-                    upiConfigured={donationMethods.upiConfigured}
+                    upiConfigured={upiConfigured}
                     onUpdate={(nextDonation, nextUpi) => {
                       setDonation(nextDonation);
                       setDonationUpi(nextUpi);
                     }}
                   />
-                ) : (
-                  <>
-                    <div className="upi-method-tabs mb-3" role="tablist" aria-label="Choose payment method">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={donationTab === "upi"}
-                        className={donationTab === "upi" ? "active" : ""}
-                        onClick={() => setDonationTab("upi")}
-                      >
-                        <i className="bi bi-qr-code me-1" /> Direct UPI (0% fee)
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={donationTab === "cashfree"}
-                        className={donationTab === "cashfree" ? "active" : ""}
-                        onClick={() => setDonationTab("cashfree")}
-                      >
-                        <i className="bi bi-credit-card me-1" /> Cashfree
-                      </button>
-                    </div>
-
-                    {donationTab === "upi" ? (
-                      <UpiDonationBox
-                        dealId={deal._id}
-                        donation={donation}
-                        initialUpi={donationUpi}
-                        upiConfigured={donationMethods.upiConfigured}
-                        onUpdate={(nextDonation, nextUpi) => {
-                          setDonation(nextDonation);
-                          setDonationUpi(nextUpi);
-                        }}
-                      />
-                    ) : donation?.paymentMethod === "cashfree" && donation?.status === "pending" ? (
-                      <div className="d-flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={donationLoading || donationStatusLoading}
-                          onClick={() => handleDonation(donation.amount)}
-                        >
-                          <BusyLabel busy={donationLoading} label="Starting checkout…">
-                            Continue ₹{Number(donation.amount).toLocaleString("en-IN")} donation
-                          </BusyLabel>
-                        </button>
-                      </div>
-                    ) : (
-                      <div>
-                        <div className="d-flex flex-wrap gap-2 mb-2">
-                          {[500, 1000, 1500, 2000].map((amount) => (
-                            <button
-                              key={amount}
-                              type="button"
-                              className={`btn btn-sm ${Number(cashfreeAmount) === amount ? "btn-primary" : "btn-outline-primary"}`}
-                              disabled={donationLoading || donationStatusLoading}
-                              onClick={() => setCashfreeAmount(String(amount))}
-                            >
-                              ₹{amount.toLocaleString("en-IN")}
-                            </button>
-                          ))}
-                        </div>
-                        <form
-                          className="d-flex gap-2"
-                          style={{ maxWidth: 320 }}
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            handleDonation(cashfreeAmount);
-                          }}
-                        >
-                          <input
-                            type="number"
-                            min={1}
-                            max={100000}
-                            step="1"
-                            inputMode="numeric"
-                            className="form-control form-control-sm"
-                            aria-label="Custom donation amount in rupees"
-                            placeholder="Enter amount (₹)"
-                            value={cashfreeAmount}
-                            onChange={(event) => setCashfreeAmount(event.target.value)}
-                          />
-                          <button
-                            type="submit"
-                            className="btn btn-primary btn-sm text-nowrap"
-                            disabled={donationLoading || donationStatusLoading}
-                          >
-                            <BusyLabel busy={donationLoading} label="Starting checkout…">
-                              Donate {Number(cashfreeAmount) > 0 ? `₹${Number(cashfreeAmount).toLocaleString("en-IN")}` : ""}
-                            </BusyLabel>
-                          </button>
-                        </form>
-                        {donation?.paymentMethod === "cashfree" && donation?.status === "failed" && (
-                          <span className="small text-secondary d-block mt-1">The previous checkout did not complete. You can try again.</span>
-                        )}
-                      </div>
-                    )}
-                  </>
                 )}
               </div>
             )}

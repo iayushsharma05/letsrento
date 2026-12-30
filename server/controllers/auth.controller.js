@@ -18,7 +18,9 @@ const publicUser = (user) => {
   // Older profiles could be saved without a username or phone number.
   const profileComplete = Boolean(user.profileComplete && user.firstName && user.lastName &&
     user.city && validProfileContact);
-  const activeRole = user.activeRole || (user.role === "seller" ? "owner" : user.role === "buyer" ? "tenant" : user.role);
+  const activeRole = user.role === "admin"
+    ? "admin"
+    : (user.activeRole || (user.role === "seller" ? "owner" : user.role === "buyer" ? "tenant" : user.role));
   const roles = user.roles?.length
     ? user.roles
     : user.role === "seller" || user.role === "owner"
@@ -97,7 +99,7 @@ const issueSession = async (user, res, existingSessionId, expectedTokenHash, aut
   }
   const remainingLifetimeSeconds = Math.max(1, Math.floor((refreshExpiresAt.getTime() - now.getTime()) / 1000));
   const accessToken = jwt.sign(
-    { userId: user._id.toString(), role: user.activeRole || user.role, sessionVersion, authTime: authenticationTime },
+    { userId: user._id.toString(), role: user.role === "admin" ? "admin" : (user.activeRole || user.role), sessionVersion, authTime: authenticationTime },
     process.env.JWT_SECRET,
     { expiresIn: "15m" }
   );
@@ -145,11 +147,11 @@ const requiresPhoneVerification = (user) => user.role !== "admin" &&
 
 const redirectForUser = (user) => {
   const needsProfile = !user.firstName || !user.lastName || !user.city;
-  const role = user.activeRole || user.role;
+  const role = user.role === "admin" ? "admin" : (user.activeRole || user.role);
   const redirectTo = needsProfile
     ? "/complete-profile"
     : role === "admin"
-      ? "/profile"
+      ? "/admin/payments"
       : role === "owner" || role === "seller"
         ? "/seller"
         : role === "tenant" || role === "buyer"

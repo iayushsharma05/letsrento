@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import toast from "react-hot-toast";
-import { createUpiDonation, submitUpiUtr } from "../services/propertyApi";
+import { createUpiDonation, getDonationStatus, submitUpiUtr } from "../services/propertyApi";
 import { BusyLabel } from "./LoadingStates";
 
 const PRESET_AMOUNTS = [500, 1000, 1500, 2000];
@@ -23,6 +23,7 @@ export default function UpiDonationBox({
   const [utr, setUtr] = useState("");
   const [generatingQr, setGeneratingQr] = useState(false);
   const [submittingUtr, setSubmittingUtr] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -106,6 +107,48 @@ export default function UpiDonationBox({
     }
   };
 
+  const checkStatus = async () => {
+    try {
+      setCheckingStatus(true);
+      const result = await getDonationStatus(dealId);
+      const next = result.donation || null;
+      onUpdate?.(next, result.upi || null);
+      if (next?.status === "paid") {
+        window.dispatchEvent(new Event("letsrento:notifications-updated"));
+        toast.success("Payment verified! Thank you for supporting LetsRento.");
+      } else if (next?.status === "rejected") {
+        toast.error("Submission was rejected. Check the reason and resubmit.");
+      } else {
+        toast("Still awaiting admin verification.", { icon: "⏳" });
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not check payment status.");
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
+  if (donation?.status === "paid") {
+    const verifiedDate = donation.verifiedAt || donation.paidAt;
+    return (
+      <div className="upi-status-card upi-status-card--paid" role="status">
+        <i className="bi bi-check-circle-fill" />
+        <div>
+          <strong>Payment verified</strong>
+          <p className="mb-1 small">
+            Thank you! Your ₹{Number(donation.amount).toLocaleString("en-IN")} donation was confirmed.
+          </p>
+          <div className="upi-receipt-meta">
+            <span>Method: <strong>{(donation.paymentMethod || "upi").toUpperCase()}</strong></span>
+            {donation.utr && <span>UTR: <code>{donation.utr}</code></span>}
+            {donation.upiReference && <span>Ref: <code>{donation.upiReference}</code></span>}
+            {verifiedDate && <span>Verified: {new Date(verifiedDate).toLocaleString("en-IN")}</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!upiConfigured) {
     return (
       <div className="upi-box-notice" role="status">
@@ -120,11 +163,23 @@ export default function UpiDonationBox({
       <div className="upi-status-card upi-status-card--pending" role="status">
         <i className="bi bi-hourglass-split" />
         <div>
-          <strong>Awaiting manual verification</strong>
+          <strong>Awaiting verification</strong>
           <p className="mb-1 small">
             ₹{Number(donation.amount).toLocaleString("en-IN")} · UTR: <code>{donation.utr}</code>
           </p>
-          <small>We will mark your donation as received once verified against our bank statement.</small>
+          <small className="d-block mb-2">
+            This updates automatically as soon as an admin approves it against the bank statement.
+          </small>
+          <button
+            type="button"
+            className="btn btn-outline-primary btn-sm"
+            onClick={checkStatus}
+            disabled={checkingStatus}
+          >
+            <BusyLabel busy={checkingStatus} label="Checking…">
+              <i className="bi bi-arrow-clockwise me-1" /> Check status
+            </BusyLabel>
+          </button>
         </div>
       </div>
     );
@@ -161,7 +216,7 @@ export default function UpiDonationBox({
           <label htmlFor={`upi-amount-${dealId}`} className="small fw-semibold mb-1 d-block">
             Or enter any custom amount (₹{MIN_AMOUNT} – ₹{MAX_AMOUNT.toLocaleString("en-IN")}):
           </label>
-          <div className="d-flex gap-2" style={{ maxWidth: 320 }}>
+          <div className="upi-inline-row">
             <input
               id={`upi-amount-${dealId}`}
               type="number"
@@ -220,7 +275,7 @@ export default function UpiDonationBox({
               <label htmlFor={`utr-input-${dealId}`} className="small fw-bold mb-1 d-block">
                 After paying, enter your 12-digit UTR / transaction ID:
               </label>
-              <div className="d-flex gap-2">
+              <div className="upi-inline-row">
                 <input
                   id={`utr-input-${dealId}`}
                   type="text"

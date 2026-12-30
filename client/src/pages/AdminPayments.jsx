@@ -67,12 +67,14 @@ export default function AdminPayments() {
           </div>
         )}
 
-        <div className="lr-filters mb-3" role="tablist" aria-label="Filter donations">
+        <div className="d-flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Filter donations">
           {TABS.map(([value, label]) => (
             <button
               type="button"
               key={value}
-              aria-pressed={status === value}
+              role="tab"
+              aria-selected={status === value}
+              className={`btn btn-sm ${status === value ? "btn-primary" : "btn-outline-primary"}`}
               onClick={() => setStatus(value)}
             >
               {label}
@@ -84,7 +86,7 @@ export default function AdminPayments() {
 
         {loading ? (
           <div className="lr-panel p-3"><SkeletonRows count={3} /></div>
-        ) : donations.length === 0 ? (
+        ) : error ? null : donations.length === 0 ? (
           <section className="lr-panel lr-empty">
             <i className="bi bi-check2-circle" />
             <h2>No donations in this tab</h2>

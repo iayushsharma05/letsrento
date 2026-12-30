@@ -41,10 +41,11 @@ const ProtectedRoute = ({ children, needsRole = false }) => {
 
 const RoleRoute = ({ role, children, allowAdmin = false }) => {
   const { user } = useAuth();
-  const activeRole = user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role);
-  return activeRole === role || (allowAdmin && user?.role === "admin")
+  const isAdmin = user?.role === "admin";
+  const activeRole = isAdmin ? "admin" : (user?.activeRole || (user?.role === "seller" ? "owner" : user?.role === "buyer" ? "tenant" : user?.role));
+  return activeRole === role || (allowAdmin && isAdmin)
     ? children
-    : <Navigate to={activeRole === "owner" ? "/seller" : "/buyer"} replace />;
+    : <Navigate to={isAdmin ? "/admin/payments" : activeRole === "owner" ? "/seller" : "/buyer"} replace />;
 };
 
 const LegacyMessageRedirect = () => {
@@ -56,9 +57,9 @@ const LegacyMessageRedirect = () => {
 function AppRoutes() {
   const { user, phoneVerification, googleRegistration } = useAuth();
   const location = useLocation();
-  const role = user?.activeRole || user?.role;
+  const role = user?.role === "admin" ? "admin" : (user?.activeRole || user?.role);
   const home = !user?.firstName || !user?.lastName || !user?.city ? "/complete-profile"
-    : role === "admin" ? "/profile" : !role ? "/choose-role"
+    : role === "admin" ? "/admin/payments" : !role ? "/choose-role"
       : ["owner", "seller"].includes(role) ? "/seller" : "/buyer";
   if ((phoneVerification || googleRegistration) && location.pathname !== "/verify-mobile") {
     return <Navigate to="/verify-mobile" replace />;
@@ -88,6 +89,7 @@ function AppRoutes() {
       <Route path="/messages/:propertyId" element={<LegacyMessageRedirect />} />
       <Route path="/messages" element={<Inbox />} />
       <Route path="/payments" element={<PaymentReturn />} />
+      <Route path="/admin" element={<RoleRoute role="admin"><Navigate to="/admin/payments" replace /></RoleRoute>} />
       <Route path="/admin/payments" element={<RoleRoute role="admin"><AdminPayments /></RoleRoute>} />
       <Route path="/notifications" element={<Notifications />} />
     </Route>

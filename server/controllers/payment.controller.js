@@ -5,6 +5,7 @@ const Donation = require("../models/Donation");
 const Property = require("../models/Property");
 const User = require("../models/User");
 const notifyUser = require("../services/notification.service");
+const { publishUpdate } = require("../services/live.service");
 const {
   CashfreeConfigurationError,
   CashfreeUnavailableError,
@@ -599,6 +600,23 @@ const submitUpiUtr = async (req, res) => {
       text: `Your ₹${donation.amount.toLocaleString("en-IN")} UPI reference (${normalizedUtr}) was submitted and is awaiting verification.`,
     });
 
+    // Alert admins (non-blocking) so they can verify the UTR promptly.
+    try {
+      const admins = await User.find({ role: "admin" }).select("_id").lean();
+      await Promise.allSettled(admins.map(async (admin) => {
+        await notifyUser({
+          recipient: admin._id,
+          actor: donation.donor,
+          property: donation.property,
+          type: "donation_received",
+          text: `New UPI verification pending: ₹${donation.amount.toLocaleString("en-IN")} (UTR ${normalizedUtr}).`,
+        });
+        publishUpdate(admin._id, "donation");
+      }));
+    } catch {
+      // Admin notification failure must not block the donor's UTR submission.
+    }
+
     return res.json({
       success: true,
       message: "UTR submitted! We will mark your donation as received once verified against our bank statement.",
@@ -706,6 +724,7 @@ const verifyAdminUpiDonation = async (req, res) => {
         ? `Your ₹${updated.amount.toLocaleString("en-IN")} UPI donation (UTR ${updated.utr}) was verified. Thank you!`
         : `Your ₹${updated.amount.toLocaleString("en-IN")} UPI submission (UTR ${updated.utr}) could not be verified. ${updated.rejectionReason}`,
     });
+    publishUpdate(updated.donor, "donation");
 
     return res.json({
       success: true,

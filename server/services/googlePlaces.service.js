@@ -1,9 +1,10 @@
-const GOOGLE_TIMEOUT_MS = 8000;
-const MAX_CACHE_ENTRIES = 250;
+const { cacheGet, cacheSet } = require("./cache.service");
 
-const detailsCache = new Map();
-const nearbyCache = new Map();
-const routeCache = new Map();
+const GOOGLE_TIMEOUT_MS = 8000;
+const DETAILS_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+const NEARBY_TTL_SECONDS = 6 * 60 * 60;   // 6 hours
+const ROUTE_TTL_SECONDS = 6 * 60 * 60;    // 6 hours
+const NULL_ROUTE_TTL_SECONDS = 30 * 60;   // 30 minutes
 
 class GoogleMapsError extends Error {
   constructor(code, message, status = 502) {
@@ -13,24 +14,6 @@ class GoogleMapsError extends Error {
     this.status = status;
   }
 }
-
-const getCached = (cache, key) => {
-  const entry = cache.get(key);
-  if (!entry) return undefined;
-  if (Date.now() > entry.expiresAt) {
-    cache.delete(key);
-    return undefined;
-  }
-  return entry.value;
-};
-
-const setCached = (cache, key, value, ttlMs) => {
-  if (cache.size >= MAX_CACHE_ENTRIES) {
-    const firstKey = cache.keys().next().value;
-    if (firstKey !== undefined) cache.delete(firstKey);
-  }
-  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
-};
 
 const getApiKey = () => {
   const key = String(process.env.GOOGLE_MAPS_SERVER_API_KEY || "").trim();
@@ -180,7 +163,8 @@ const placeAutocomplete = async (text, { regionCode = "IN", limit = 6 } = {}) =>
 const placeDetails = async (placeId) => {
   const id = String(placeId || "").trim();
   if (!id) return null;
-  const cached = getCached(detailsCache, id);
+  const cacheKey = `lr:gp:details:${id}`;
+  const cached = await cacheGet(cacheKey);
   if (cached !== undefined) return cached;
 
   const key = getApiKey();
@@ -204,7 +188,7 @@ const placeDetails = async (placeId) => {
     location: [lng, lat],
     types: Array.isArray(data.types) ? data.types : [],
   };
-  setCached(detailsCache, id, result, 60 * 60 * 1000);
+  await cacheSet(cacheKey, result, DETAILS_TTL_SECONDS);
   return result;
 };
 
@@ -295,8 +279,8 @@ const nearbyPlaces = async (coordinates, { radiusMeters = 2500, categories = nul
 
   const radius = Math.min(50000, Math.max(200, Number(radiusMeters) || 2500));
   const wanted = Array.isArray(categories) && categories.length ? [...new Set(categories)].sort() : null;
-  const cacheKey = `${roundCoord(latitude)},${roundCoord(longitude)}:${radius}:${wanted ? wanted.join(",") : "all"}:${maxPerCategory}`;
-  const cached = getCached(nearbyCache, cacheKey);
+  const cacheKey = `lr:gp:nearby:${roundCoord(latitude)},${roundCoord(longitude)}:${radius}:${wanted ? wanted.join(",") : "all"}:${maxPerCategory}`;
+  const cached = await cacheGet(cacheKey);
   if (cached !== undefined) return cached;
 
   const key = getApiKey();
@@ -386,7 +370,7 @@ const nearbyPlaces = async (coordinates, { radiusMeters = 2500, categories = nul
     }
   }
 
-  setCached(nearbyCache, cacheKey, output, 10 * 60 * 1000);
+  await cacheSet(cacheKey, output, NEARBY_TTL_SECONDS);
   return output;
 };
 
@@ -411,8 +395,8 @@ const computeRoute = async (originCoords, destinationCoords, travelMode = "bike"
   if (![oLng, oLat, dLng, dLat].every(Number.isFinite)) return null;
 
   const googleMode = ROUTE_MODE_MAP[travelMode] || "DRIVE";
-  const cacheKey = `${oLat.toFixed(3)},${oLng.toFixed(3)}->${dLat.toFixed(3)},${dLng.toFixed(3)}:${googleMode}`;
-  const cached = getCached(routeCache, cacheKey);
+  const cacheKey = `lr:gp:route:${oLat.toFixed(3)},${oLng.toFixed(3)}->${dLat.toFixed(3)},${dLng.toFixed(3)}:${googleMode}`;
+  const cached = await cacheGet(cacheKey);
   if (cached !== undefined) return cached;
 
   const key = getApiKey();
@@ -441,7 +425,7 @@ const computeRoute = async (originCoords, destinationCoords, travelMode = "bike"
   const durationSeconds = parseDurationSeconds(route?.duration);
   const distanceMeters = Number(route?.distanceMeters);
   if (!route || durationSeconds === null || !Number.isFinite(distanceMeters)) {
-    setCached(routeCache, cacheKey, null, 5 * 60 * 1000);
+    await cacheSet(cacheKey, null, NULL_ROUTE_TTL_SECONDS);
     return null;
   }
 
@@ -452,7 +436,7 @@ const computeRoute = async (originCoords, destinationCoords, travelMode = "bike"
     durationMinutes: Math.max(1, Math.round(durationSeconds / 60)),
     source: "google_routes",
   };
-  setCached(routeCache, cacheKey, result, 15 * 60 * 1000);
+  await cacheSet(cacheKey, result, ROUTE_TTL_SECONDS);
   return result;
 };
 

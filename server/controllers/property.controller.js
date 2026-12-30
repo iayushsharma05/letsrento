@@ -5,6 +5,7 @@ const Message = require("../models/Message");
 const Property = require("../models/Property");
 const User = require("../models/User");
 const notifyUser = require("../services/notification.service");
+const { cacheGet, cacheSet, getCacheVersion, bumpCacheVersion } = require("../services/cache.service");
 const {
   readRoomCapacities,
   readSharingRates,
@@ -185,6 +186,23 @@ const listProperties = async (req, res) => {
     } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(24, Math.max(1, Number(req.query.limit) || 12));
+    // Only cache pure public browse queries (never tenant-specific excluded-owner views).
+    const isPublicBrowse = !tenantId(req);
+    let cacheKey = null;
+    if (isPublicBrowse) {
+      const version = await getCacheVersion("properties");
+      const sortedEntries = Object.keys(req.query || {})
+        .sort()
+        .filter((key) => req.query[key] != null && req.query[key] !== "")
+        .map((key) => [key, String(req.query[key]).trim()]);
+      cacheKey = `lr:props:v${version}:${JSON.stringify(sortedEntries)}`;
+      const cached = await cacheGet(cacheKey);
+      if (cached) {
+        res.set?.("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+        res.set?.("X-Cache", "HIT");
+        return res.json(cached);
+      }
+    }
     const query = { status: { $in: ["approved", null] } };
     if (tenantId(req)) query.owner = { $ne: tenantId(req) };
     if (city) {
@@ -290,7 +308,13 @@ const listProperties = async (req, res) => {
       sanitizePublicLocation(safeProperty);
       return safeProperty;
     });
-    res.json({ success: true, properties: pageProperties, hasMore: start + limit < properties.length });
+    const responsePayload = { success: true, properties: pageProperties, hasMore: start + limit < properties.length };
+    if (cacheKey) {
+      await cacheSet(cacheKey, responsePayload, 60);
+      res.set?.("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+      res.set?.("X-Cache", "MISS");
+    }
+    res.json(responsePayload);
   } catch (error) { res.status(500).json({ success: false, message: "Could not load properties." }); }
 };
 const getProperty = async (req, res) => {
@@ -397,6 +421,7 @@ const createProperty = async (req, res) => {
       return res.status(400).json({ success: false, message: error.message });
     }
     const property = await Property.create({ ...propertyFields, owner, amenities, images: req.files?.images?.map((file) => file.path) || [], location });
+    await bumpCacheVersion("properties");
     res.status(201).json({ success: true, message: "Property listed successfully.", property });
   } catch (error) {
     if (error.name === "ValidationError") {
@@ -624,6 +649,7 @@ const updateProperty = async (req, res) => {
       notificationWarning = "Property updated, but interested renters could not be notified.";
     }
 
+    await bumpCacheVersion("properties");
     return res.json({ success: true, property: updatedProperty, notifiedCount, notificationWarning });
   } catch (error) {
     if (error.name === "ValidationError") {
@@ -649,6 +675,7 @@ const archiveProperty = async (req, res) => {
       { returnDocument: "after" }
     );
     if (!property) return res.status(404).json({ success: false, message: "Property not found in your listings." });
+    await bumpCacheVersion("properties");
     return res.json({
       success: true,
       property,
@@ -718,6 +745,7 @@ const repostProperty = async (req, res) => {
       console.error("Property repost notification error:", error?.name || "Error");
       notificationWarning = "Property reposted, but interested users could not be notified.";
     }
+    await bumpCacheVersion("properties");
     return res.json({
       success: true,
       property,
@@ -1081,6 +1109,7 @@ const markPropertyBookedOffline = async (req, res) => {
       console.error("Offline booking notification error:", error?.name || "Error");
       notificationWarning = "Property marked booked offline, but interested users could not be notified.";
     }
+    await bumpCacheVersion("properties");
     return res.json({
       success: true,
       property,

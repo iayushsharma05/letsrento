@@ -179,7 +179,7 @@
 .lr-chat-attachment-frame { min-width: 90px; min-height: 1.4rem; }
 .lr-chat-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 320px; object-fit: contain; }
 .lr-chat-image-loading, .lr-chat-image-unavailable { color: var(--muted); font-size: .77rem; }
-.lr-offer { flex: 0 0 35%; min-width: 324px; max-width: 396px; background: var(--card); overflow-y: auto; border-left: 1px solid var(--line); padding: 20px; overflow-wrap: anywhere; }
+.lr-offer { flex: 0 0 35%; min-width: 324px; max-width: 396px; background: var(--card); overflow-y: auto; overflow-x: hidden; border-left: 1px solid var(--line); padding: 20px; overflow-wrap: anywhere; }
 .lr-offer-header { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 22px; }
 .lr-offer-header img { width: 52px; height: 52px; border-radius: 12px; object-fit: cover; }
 .lr-offer-header a { font-size: .8rem; }
@@ -391,38 +391,109 @@
 }
 
 /* Direct UPI QR donation UI */
-.upi-donation-card { background: var(--card); border-color: var(--line) !important; color: var(--ink); }
-.upi-method-tabs { display: inline-flex; gap: 6px; padding: 4px; border-radius: 10px; background: var(--tint); border: 1px solid var(--line); }
-.upi-method-tabs button {
-  border: 0; border-radius: 7px; padding: 6px 12px; font-size: .84rem; font-weight: 700;
-  background: transparent; color: var(--muted);
+.upi-donation-card {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--card);
+  border-color: var(--line) !important;
+  color: var(--ink);
+  overflow-wrap: normal;
+  word-break: normal;
 }
-.upi-method-tabs button.active { background: var(--card); color: var(--primary); box-shadow: 0 1px 4px rgb(0 0 0 / 10%); }
+.upi-donation-box { width: 100%; min-width: 0; }
+.upi-donation-box code { overflow-wrap: anywhere; word-break: break-all; }
 .upi-qr-panel {
-  display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start;
-  padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--tint);
 }
-.upi-qr-image-wrap { text-align: center; }
-.upi-qr-image { width: 100%; max-width: 196px; height: auto; border-radius: 10px; background: #fff; padding: 6px; border: 1px solid var(--line); }
+.upi-qr-image-wrap {
+  width: 100%;
+  max-width: 196px;
+  margin: 0 auto;
+  text-align: center;
+}
+.upi-qr-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  border: 1px solid var(--line);
+}
 .upi-qr-placeholder {
-  width: 196px; height: 196px; display: grid; place-items: center;
-  border-radius: 10px; background: var(--card); color: var(--muted); border: 1px dashed var(--line); font-size: .85rem;
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  font-size: .85rem;
 }
+.upi-qr-details { min-width: 0; width: 100%; }
 .upi-copy-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 6px 10px; margin-bottom: 6px; border-radius: 8px;
-  background: var(--card); border: 1px solid var(--line); font-size: .86rem; overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: .82rem;
 }
+.upi-copy-row > span { min-width: 0; flex: 1; line-height: 1.35; }
+.upi-copy-row > button { flex: 0 0 auto; }
+.upi-inline-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+.upi-inline-row .form-control { width: 100%; min-width: 0; }
+.upi-donation-box .btn-primary { width: 100%; }
 .upi-status-card {
-  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px;
-  border-radius: 12px; border: 1px solid var(--teal-line); background: var(--seafoam); color: var(--ink);
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--teal-line);
+  background: var(--seafoam);
+  color: var(--ink);
+  min-width: 0;
 }
-.upi-status-card > i { font-size: 1.4rem; color: var(--primary); line-height: 1.2; }
+.upi-status-card > div { min-width: 0; flex: 1; }
+.upi-status-card > i { font-size: 1.4rem; color: var(--primary); line-height: 1.2; flex: 0 0 auto; }
+.upi-status-card--paid { border-color: var(--green); background: var(--mint); }
+.upi-status-card--paid > i { color: var(--green); }
+.upi-receipt-meta { display: grid; gap: 2px; font-size: .78rem; color: var(--muted); }
 .upi-box-notice {
-  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
-  background: var(--tint); color: var(--muted); font-size: .86rem;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--tint);
+  color: var(--muted);
+  font-size: .86rem;
 }
-@media (max-width: 640px) {
-  .upi-qr-panel { grid-template-columns: 1fr; }
-  .upi-qr-image-wrap { max-width: 220px; margin: 0 auto; }
+@container (min-width: 480px) {
+  .upi-qr-panel { grid-template-columns: 180px minmax(0, 1fr); padding: 14px; }
+  .upi-qr-image-wrap { margin: 0; }
+  .upi-inline-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .upi-donation-box .upi-inline-row .btn-primary { width: auto; }
 }

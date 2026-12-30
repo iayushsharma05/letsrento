@@ -17,7 +17,7 @@ const Navbar = () => {
     const navigate = useNavigate();
     const location = useLocation();
 
-    const activeRole = user?.activeRole || (user?.role === "tenant" ? "tenant" : user?.role === "owner" ? "owner" : user?.role);
+    const activeRole = user?.role === "admin" ? "admin" : (user?.activeRole || (user?.role === "tenant" ? "tenant" : user?.role === "owner" ? "owner" : user?.role));
     const role = user ? (activeRole === "owner" || activeRole === "seller" ? "seller" : activeRole === "tenant" || activeRole === "buyer" ? "buyer" : activeRole === "admin" ? "admin" : "guest") : "guest";
 
     const links = navLinks[role];

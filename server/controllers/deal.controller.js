@@ -3,6 +3,7 @@ const Deal = require("../models/Deal");
 const Property = require("../models/Property");
 const User = require("../models/User");
 const notifyUser = require("../services/notification.service");
+const { sendOfferEmails } = require("../services/email.service");
 const {
   canJoinSharingRoom,
   sharingReservationAvailabilityFilter,
@@ -206,6 +207,18 @@ const createOffer = async (req, res) => {
       type: "offer_received",
       text: "A renter sent you an offer.",
     });
+
+    // Send free transactional emails via Brevo (non-blocking).
+    try {
+      const [ownerUser, renterUser] = await Promise.all([
+        User.findById(property.owner).select("firstName lastName email").lean(),
+        User.findById(renter).select("firstName lastName email").lean(),
+      ]);
+      await sendOfferEmails({ owner: ownerUser, renter: renterUser, property, deal });
+    } catch (emailError) {
+      console.error("Offer email notification failed:", emailError?.name || "Error");
+    }
+
     return res.status(201).json({
       success: true,
       message: "Offer sent. The owner can now review it.",
