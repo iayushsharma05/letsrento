@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { getProperties } from "../services/propertyApi";
 import { getSavedLocation, LOCATION_STORAGE_KEY } from "../services/location";
@@ -21,6 +21,13 @@ const imageSource = (property) => property.images?.[0] || null;
 
 export const BrowseProperties = () => {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const urlMaxRent = searchParams.get("maxRent") || "";
+  const urlCity = searchParams.get("city") || "";
+  const urlPropertyType = searchParams.get("propertyType") || "";
+  const urlSearch = searchParams.get("search") || "";
+  const urlSharingType = searchParams.get("sharingType") || "";
+  const hasUrlFilters = Boolean(urlMaxRent || urlCity || urlPropertyType || urlSearch || urlSharingType);
   const [listings, setListings] = useState([]);
   const hiddenOwner = ["tenant", "buyer"].includes(user?.activeRole || user?.role) ? user.id : null;
   const properties = hiddenOwner ? listings.filter((item) => (item.owner?._id || item.owner) !== hiddenOwner) : listings;
@@ -29,12 +36,12 @@ export const BrowseProperties = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingAction, setLoadingAction] = useState("");
   const [hasMore, setHasMore] = useState(false);
-  const [searchValue, setSearchValue] = useState("");
-  const [propertyType, setPropertyType] = useState("Any");
+  const [searchValue, setSearchValue] = useState(urlSearch || urlCity);
+  const [propertyType, setPropertyType] = useState(urlPropertyType || "Any");
   const [configuration, setConfiguration] = useState("Any BHK");
   const [minRent, setMinRent] = useState("");
-  const [maxRent, setMaxRent] = useState("");
-  const [sharingType, setSharingType] = useState("");
+  const [maxRent, setMaxRent] = useState(urlMaxRent);
+  const [sharingType, setSharingType] = useState(urlSharingType);
   const [availableBedsOnly, setAvailableBedsOnly] = useState(false);
   const [airConditioning, setAirConditioning] = useState(false);
   const [wifi, setWifi] = useState(false);
@@ -117,9 +124,26 @@ export const BrowseProperties = () => {
   }, [city, load]);
 
   useEffect(() => {
-    browseNearby();
+    if (hasUrlFilters) {
+      const initialFilters = {
+        ...(urlCity && { city: urlCity }),
+        ...(urlSearch && { search: urlSearch }),
+        ...(urlPropertyType && urlPropertyType !== "Any" && { propertyType: urlPropertyType }),
+        ...(urlMaxRent && { maxRent: urlMaxRent }),
+        ...(urlSharingType && { sharingType: urlSharingType }),
+      };
+      const parts = [];
+      if (urlPropertyType) parts.push(`${urlPropertyType} listings`);
+      if (urlCity) parts.push(`in ${urlCity}`);
+      if (urlMaxRent) parts.push(`up to ₹${Number(urlMaxRent).toLocaleString("en-IN")}/mo`);
+      if (urlSearch) parts.push(`matching "${urlSearch}"`);
+      setStatus(parts.length ? parts.join(" ") : "Filtered homes");
+      load(1, initialFilters);
+    } else {
+      browseNearby();
+    }
     return () => { requestRef.current += 1; };
-  }, [browseNearby, hiddenOwner]);
+  }, [browseNearby, hiddenOwner, hasUrlFilters, urlCity, urlSearch, urlPropertyType, urlMaxRent, urlSharingType, load]);
 
   useEffect(() => {
     const node = sentinelRef.current;

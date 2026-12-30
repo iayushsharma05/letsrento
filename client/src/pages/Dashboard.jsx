@@ -6,6 +6,7 @@ import { SkeletonRows } from "../components/LoadingStates";
 import { ThreadRow, DealRow, timeLabel, moveDate, chatPath } from "./Threads";
 import { useFeed } from "./useFeed";
 import VerifiedBadge from "../components/VerifiedBadge";
+import TenantDiscovery from "../components/TenantDiscovery";
 
 const loadDeals = () => getMyOrders("dashboard");
 
@@ -50,7 +51,6 @@ function Dashboard({ role }) {
       <header className="lr-heading">
         <div><span className="lr-kicker">{owner ? "Owner" : "Tenant"} dashboard</span>
           <h1>Hi, {user?.firstName || "there"} {user?.isPhoneVerified && <VerifiedBadge />}</h1></div>
-        {!owner && <Link className="lr-action" to="/buyer/location-intelligence"><i className="bi bi-stars" /> Location match</Link>}
         <Link className="lr-action lr-primary" to={owner ? "/seller/new-property" : "/properties"}>
           <i className={"bi " + (owner ? "bi-plus-lg" : "bi-search")} />{owner ? "Add listing" : "Find homes"}
         </Link>
@@ -123,6 +123,7 @@ function Dashboard({ role }) {
           </Link>
         </aside>
       </div>
+      {!owner && <TenantDiscovery user={user} />}
     </div>
   </main>;
 }
