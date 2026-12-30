@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { SkeletonRows } from "../components/LoadingStates";
 import VerifiedBadge from "../components/VerifiedBadge";
 import ProfilePhotoPreview from "../components/ProfilePhotoPreview";
+import HomeRating from "../components/HomeRating";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
@@ -225,6 +226,12 @@ const PropertyDetails = () => {
               )}
               <small>{hasCoordinates ? "Exact location selected by the property owner." : "Map location based on the property address."}</small>
             </section>
+
+            <HomeRating
+              propertyId={property._id}
+              initialAverage={property.ratingAverage || 0}
+              initialCount={property.ratingCount || 0}
+            />
           </div>
 
           <aside className="property-contact-column">

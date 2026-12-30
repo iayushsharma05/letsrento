@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { getProperties } from "../services/propertyApi";
 import { getSavedLocation, LOCATION_STORAGE_KEY } from "../services/location";
 import { BusyLabel } from "../components/LoadingStates";
+import { MiniHomeRating } from "../components/HomeRating";
 
 import { useAuth } from "../context/AuthContext";
 
@@ -266,6 +267,7 @@ export const BrowseProperties = () => {
                   <div className="property-card-copy">
                     <div className="property-card-title-row">
                       <span className="property-city">{property.locality || property.city}</span>
+                      <MiniHomeRating average={property.ratingAverage} count={property.ratingCount} />
                       {property.propertyId && <span className="property-id-tag">ID: {property.propertyId}</span>}
                     </div>
                     <h3 title={property.title}>{property.title}</h3>

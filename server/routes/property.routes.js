@@ -20,6 +20,11 @@ const {
   myProperties,
 } = require("../controllers/property.controller");
 const authenticate = require("../middleware/auth.middleware");
+const {
+  getPropertyRatings,
+  upsertPropertyRating,
+  deletePropertyRating,
+} = require("../controllers/rating.controller");
 
 const cloudinaryConfig = {
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_NAME,
@@ -47,6 +52,9 @@ const identifyViewer = (req, res, next) =>
 router.get("/", identifyViewer, listProperties);
 router.get("/mine", authenticate, myProperties);
 router.get("/:id/rooms", authenticate, getPgRoomInventory);
+router.get("/:id/ratings", identifyViewer, getPropertyRatings);
+router.post("/:id/ratings", authenticate, upsertPropertyRating);
+router.delete("/:id/ratings/me", authenticate, deletePropertyRating);
 router.get("/:id", identifyViewer, getProperty);
 router.post("/:id/archive", authenticate, archiveProperty);
 router.post("/:id/repost", authenticate, repostProperty);

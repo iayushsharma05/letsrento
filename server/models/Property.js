@@ -125,6 +125,8 @@ const propertySchema = new mongoose.Schema({
   availableFrom: Date,
   views: { type: Number, default: 0 },
   savedCount: { type: Number, default: 0 },
+  ratingAverage: { type: Number, default: 0, min: 0, max: 5 },
+  ratingCount: { type: Number, default: 0, min: 0 },
 }, { timestamps: true });
 
 propertySchema.pre("validate", function generatePropertyId() {
