@@ -14,17 +14,18 @@ const {
   naturalLanguageSearch,
 } = require("../controllers/location.controller");
 
-router.use(authenticate);
-router.use(rateLimit({ windowMs: 60000, limit: 60, keyPrefix: "location" }));
-router.post("/location-preferences", savePreferences);
-router.get("/location-preferences", getPreferences);
-router.get("/location/places/autocomplete", placeSearch);
-router.get("/location/places/resolve", resolvePlace);
-router.patch("/location-preferences/:id", patchDestination);
-router.delete("/location-preferences/:id", deleteDestination);
-router.post("/properties/:id/location-analysis", locationAnalysis);
-router.post("/recommendations/location-match", recommendations);
-router.post("/recommendations/compare", compareProperties);
-router.post("/search/natural-language", naturalLanguageSearch);
+const locationRateLimit = rateLimit({ windowMs: 60000, limit: 60, keyPrefix: "location" });
+
+// Attach auth + rate limit per route so unmatched /api/* paths fall through cleanly to 404.
+router.post("/location-preferences", authenticate, locationRateLimit, savePreferences);
+router.get("/location-preferences", authenticate, locationRateLimit, getPreferences);
+router.get("/location/places/autocomplete", authenticate, locationRateLimit, placeSearch);
+router.get("/location/places/resolve", authenticate, locationRateLimit, resolvePlace);
+router.patch("/location-preferences/:id", authenticate, locationRateLimit, patchDestination);
+router.delete("/location-preferences/:id", authenticate, locationRateLimit, deleteDestination);
+router.post("/properties/:id/location-analysis", authenticate, locationRateLimit, locationAnalysis);
+router.post("/recommendations/location-match", authenticate, locationRateLimit, recommendations);
+router.post("/recommendations/compare", authenticate, locationRateLimit, compareProperties);
+router.post("/search/natural-language", authenticate, locationRateLimit, naturalLanguageSearch);
 
 module.exports = router;
