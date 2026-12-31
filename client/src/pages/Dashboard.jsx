@@ -9,12 +9,14 @@ import VerifiedBadge from "../components/VerifiedBadge";
 import TenantDiscovery from "../components/TenantDiscovery";
 
 const loadDeals = () => getMyOrders("dashboard");
+const INITIAL_DEALS_LIMIT = 4;
 
 function Dashboard({ role }) {
   const { user } = useAuth();
   const owner = role === "seller";
   const [listings, setListings] = useState(null);
   const [tab, setTab] = useState("All");
+  const [showAllDeals, setShowAllDeals] = useState(false);
   const deals = useFeed(loadDeals);
   const chats = useFeed(getConversations);
   const activity = useFeed(getNotifications, 20000);
@@ -23,6 +25,8 @@ function Dashboard({ role }) {
   const history = orders.filter((order) => order.status === "cancelled");
   const offers = orders.filter((order) => ["pending", "accepted"].includes(order.status));
   const visible = tab === "Confirmed" ? confirmed : tab === "Offers" ? offers : tab === "History" ? history : orders;
+  const displayedDeals = showAllDeals ? visible : visible.slice(0, INITIAL_DEALS_LIMIT);
+  const hiddenDealsCount = Math.max(0, visible.length - INITIAL_DEALS_LIMIT);
   const threads = (chats.data?.conversations || []).filter((item) => item.isOwner === owner);
   const unread = threads.reduce((sum, item) => sum + item.unread, 0);
   const action = offers.find((order) => order.status === (owner ? "pending" : "accepted"));
@@ -87,10 +91,27 @@ function Dashboard({ role }) {
           <section className="lr-panel">
             <div className="lr-section-head"><h2>My deals</h2><i className="bi bi-key" /></div>
             <div className="lr-filters px-3">{["All", "Offers", "Confirmed", "History"].map((value) =>
-              <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{value}</button>)}</div>
+              <button type="button" key={value} aria-pressed={tab === value} onClick={() => { setTab(value); setShowAllDeals(false); }}>{value}</button>)}</div>
             {deals.error && <p role="alert" className="p-3">{deals.error}</p>}
             {!deals.data && !deals.error ? <div className="p-3"><SkeletonRows count={2} /></div> :
-              visible.length ? visible.map((order) => <DealRow key={order.id} order={order} />) :
+              visible.length ? <>
+                {displayedDeals.map((order) => <DealRow key={order.id} order={order} />)}
+                {hiddenDealsCount > 0 && (
+                  <div className="p-3 border-top text-center">
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary btn-sm"
+                      onClick={() => setShowAllDeals((prev) => !prev)}
+                    >
+                      {showAllDeals ? (
+                        <><i className="bi bi-chevron-up me-1" /> Show less</>
+                      ) : (
+                        <><i className="bi bi-chevron-down me-1" /> See more ({hiddenDealsCount} more)</>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </> :
               <div className="lr-empty"><i className="bi bi-house-heart" /><h3>{tab === "Confirmed" ? "No confirmed deals yet" : tab === "History" ? "No cancelled bookings yet" : "No offers here yet"}</h3>
                 <p>{owner ? "Offers from tenants will appear here." : "Open a property chat to make an offer."}</p>
                 <Link to={owner ? "/seller/properties" : "/properties"}>{owner ? "View my listings" : "Explore properties"}</Link>

@@ -320,16 +320,24 @@ const listProperties = async (req, res) => {
 const getProperty = async (req, res) => {
   const property = await Property.findById(req.params.id).populate("owner", "firstName lastName profilePicture isPhoneVerified");
   if (!property) return res.status(404).json({ success: false, message: "Property not found." });
-  if ((tenantId(req) && String(property.owner?._id) === tenantId(req)) || (property.status && property.status !== "approved")) return res.status(404).json({ success: false, message: "Property not found." });
-  await Property.updateOne({ _id: property._id }, { $inc: { views: 1 } });
-  let ownerCanView = false;
-  if (req.auth?.userId) ownerCanView = String(property.owner?._id) === String(req.auth.userId);
+  const isChatRefresh = req.query?.view === "chat";
+  const ownerCanView = Boolean(req.auth?.userId && String(property.owner?._id) === String(req.auth.userId));
+  const blockedSelfTenantView = !isChatRefresh && tenantId(req) && ownerCanView;
+  const blockedNonApproved = property.status && property.status !== "approved" && !(isChatRefresh && ownerCanView);
+  if (blockedSelfTenantView || blockedNonApproved) {
+    return res.status(404).json({ success: false, message: "Property not found." });
+  }
+  if (!isChatRefresh && !ownerCanView) {
+    await Property.updateOne({ _id: property._id }, { $inc: { views: 1 } });
+  }
   const safeProperty = property.toObject();
   if (safeProperty.propertyType === "PG" && safeProperty.physicalRooms?.length) {
     safeProperty.pgAvailability = physicalInventorySummary(safeProperty.physicalRooms);
   }
-  if (!ownerCanView && safeProperty.roomTypes?.length) {
+  if ((!ownerCanView || isChatRefresh) && safeProperty.roomTypes?.length) {
     safeProperty.roomTypes = roomTypeSummary(safeProperty.roomTypes, safeProperty.physicalRooms || []);
+  }
+  if (!ownerCanView && safeProperty.physicalRooms) {
     delete safeProperty.physicalRooms;
   }
   if (!ownerCanView) delete safeProperty.pinCode;

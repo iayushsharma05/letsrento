@@ -65,8 +65,8 @@ const Profile = () => {
           <header className="profile-identity">
             <div className="profile-avatar-upload">
               {user?.profilePicture
-                ? <ProfilePhotoPreview className="profile-avatar-photo" src={user.profilePicture} alt={`${user.firstName}'s`} />
-                : initials ? <span>{initials}</span> : <img src="/icon-192.png?v=3" alt="LetsRento" />}
+                ? <ProfilePhotoPreview className="profile-avatar-photo" src={user.profilePicture} alt={`${user.firstName} ${user.lastName || ""}`.trim()} fallbackInitials={initials} />
+                : initials ? <span className="profile-initials-avatar profile-avatar-photo">{initials.toUpperCase()}</span> : <img src="/icon-192.png?v=3" alt="LetsRento" />}
               <label htmlFor="profile-picture" aria-label="Change profile picture">
                 <i className={`bi ${uploadingPicture ? "bi-hourglass-split" : "bi-camera-fill"}`} aria-hidden="true" />
               </label>

@@ -23,6 +23,7 @@ import Notifications from "./pages/Notifications";
 import PaymentReturn from "./pages/PaymentReturn";
 import AdminPayments from "./pages/AdminPayments";
 import LocationIntelligence from "./pages/LocationIntelligence";
+import OwnerAiInsights from "./pages/OwnerAiInsights";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
   const { user, isLoading } = useAuth();
@@ -80,6 +81,7 @@ function AppRoutes() {
       <Route path="/buyer" element={<RoleRoute role="tenant"><Dashboard role="buyer" /></RoleRoute>} />
       <Route path="/buyer/location-intelligence" element={<RoleRoute role="tenant"><LocationIntelligence /></RoleRoute>} />
       <Route path="/seller" element={<RoleRoute role="owner"><Dashboard role="seller" /></RoleRoute>} />
+      <Route path="/seller/ai-insights" element={<RoleRoute role="owner"><OwnerAiInsights /></RoleRoute>} />
       <Route path="/profile" element={<Profile />} />
       <Route path="/seller/properties" element={<OwnerProperties />} />
       <Route path="/seller/properties/:propertyId/rooms" element={<RoleRoute role="owner" allowAdmin><PgRoomManagement /></RoleRoute>} />

@@ -25,9 +25,10 @@ export const timeLabel = (value) => {
 
 export function Avatar({ person }) {
   const name = nameOf(person);
+  const initials = name.split(" ").filter(Boolean).map((word) => word[0]).slice(0, 2).join("").toUpperCase();
   return person?.profilePicture
-    ? <ProfilePhotoPreview className="lr-avatar" alt={`${name}'s`} src={person.profilePicture} />
-    : <span aria-hidden="true" className={"lr-avatar tone-" + (name.charCodeAt(0) % 4)}>{name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase()}</span>;
+    ? <ProfilePhotoPreview className="lr-avatar" alt={name} fallbackInitials={initials} src={person.profilePicture} />
+    : <span aria-hidden="true" className={"lr-avatar tone-" + (name.charCodeAt(0) % 4)}>{initials}</span>;
 }
 
 export function MessageReceipt({ message }) {

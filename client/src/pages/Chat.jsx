@@ -309,7 +309,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
         ));
       if (needsPropertyFallback) {
         try {
-          const { property: listing } = await getProperty(propertyId);
+          const { property: listing } = await getProperty(propertyId, { view: "chat" });
           const roomTypes = result.property.roomTypes?.length ? result.property.roomTypes : listing.roomTypes;
           let fallbackRoomTypes = roomTypes?.map((roomType) => {
             const listingType = listing.roomTypes?.find((option) => option.sharingType === roomType.sharingType);
@@ -416,7 +416,7 @@ function Conversation({ user, propertyId, participant, bookPg, showDetails }) {
   useEffect(() => {
     if (!data || data.property.propertyType !== "PG" || !["confirmed", "cancelled"].includes(deal?.status)) return undefined;
     let active = true;
-    getProperty(propertyId)
+    getProperty(propertyId, { view: "chat" })
       .then(({ property }) => {
         if (!active) return;
         setData((current) => current && ({

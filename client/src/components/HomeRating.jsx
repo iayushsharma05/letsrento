@@ -101,6 +101,22 @@ export function MiniHomeRating({ average = 0, count = 0 }) {
   );
 }
 
+function ReviewAvatar({ name = "Tenant", src }) {
+  const [failed, setFailed] = useState(false);
+  const initials = String(name || "T")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "T";
+  if (!src || failed) {
+    return <span className="home-review-avatar home-review-avatar--fallback">{initials}</span>;
+  }
+  return <img src={src} alt="" className="home-review-avatar" onError={() => setFailed(true)} />;
+}
+
 export default function HomeRating({ propertyId, initialAverage = 0, initialCount = 0 }) {
   const { user } = useAuth();
   const [summary, setSummary] = useState({
@@ -354,13 +370,7 @@ export default function HomeRating({ propertyId, initialAverage = 0, initialCoun
             <article className="home-review-card" key={review.id}>
               <div className="home-review-top">
                 <div className="home-review-author">
-                  {review.author.profilePicture ? (
-                    <img src={review.author.profilePicture} alt="" className="home-review-avatar" />
-                  ) : (
-                    <span className="home-review-avatar home-review-avatar--fallback">
-                      {(review.author.name || "T").slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
+                  <ReviewAvatar name={review.author.name} src={review.author.profilePicture} />
                   <div>
                     <strong>
                       {review.author.name} {review.author.isPhoneVerified && <VerifiedBadge />}

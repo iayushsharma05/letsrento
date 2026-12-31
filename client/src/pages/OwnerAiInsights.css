@@ -1,0 +1,281 @@
+.owner-ai-page {
+  max-width: 1120px;
+  margin: auto;
+}
+
+.owner-ai-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.owner-ai-lead {
+  max-width: 720px;
+  color: var(--muted);
+  margin-bottom: 0;
+}
+
+.owner-ai-ask-card,
+.owner-ai-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 20px;
+  margin: 18px 0;
+  box-shadow: var(--panel-shadow);
+}
+
+.owner-ai-ask-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.owner-ai-ask-head h2,
+.owner-ai-panel h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.owner-ai-ask-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.owner-ai-ask-form textarea {
+  width: 100%;
+  border: 1px solid var(--field-line);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--ink);
+  padding: 10px 12px;
+  resize: vertical;
+  min-height: 54px;
+}
+
+.owner-ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.owner-ai-chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink);
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.owner-ai-chip:hover {
+  background: var(--seafoam);
+  border-color: var(--teal-line);
+  color: var(--primary);
+}
+
+.owner-ai-answer {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--seafoam);
+  border: 1px solid var(--teal-line);
+}
+
+.owner-ai-answer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.owner-ai-answer-text {
+  font-size: 0.98rem;
+  line-height: 1.55;
+  color: var(--ink);
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.owner-ai-answer-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.owner-ai-mini-stat {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 2px;
+}
+
+.owner-ai-mini-stat span { font-size: 0.75rem; color: var(--muted); font-weight: 650; }
+.owner-ai-mini-stat strong { font-size: 1.15rem; color: var(--ink); line-height: 1.2; overflow-wrap: anywhere; }
+.owner-ai-mini-stat small { font-size: 0.72rem; color: var(--muted); }
+
+.owner-ai-highlights {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--label);
+  font-size: 0.88rem;
+  display: grid;
+  gap: 4px;
+}
+
+/* KPI grid */
+.owner-ai-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.owner-ai-kpi {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 14px;
+  box-shadow: var(--panel-shadow);
+  display: grid;
+  gap: 4px;
+}
+
+.owner-ai-kpi i {
+  font-size: 1.25rem;
+  color: var(--primary);
+  margin-bottom: 2px;
+}
+
+.owner-ai-kpi span { font-size: 0.78rem; color: var(--muted); font-weight: 650; }
+.owner-ai-kpi strong { font-size: 1.45rem; font-weight: 850; color: var(--ink); line-height: 1.1; overflow-wrap: anywhere; }
+.owner-ai-kpi small { font-size: 0.73rem; color: var(--muted); }
+.owner-ai-kpi--accent { background: var(--seafoam); border-color: var(--teal-line); }
+
+/* Suggestions */
+.owner-ai-suggestions {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.owner-ai-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--ink);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.owner-ai-suggestion:hover {
+  border-color: var(--teal-line);
+  transform: translateX(2px);
+  color: var(--ink);
+}
+
+.owner-ai-suggestion > i:first-child { font-size: 1.25rem; color: var(--primary); flex: 0 0 auto; }
+.owner-ai-suggestion--action > i:first-child { color: #d97706; }
+.owner-ai-suggestion p { margin: 2px 0 0; font-size: 0.84rem; color: var(--muted); }
+
+/* Property breakdown cards */
+.owner-ai-prop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.owner-ai-prop-card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--tint);
+  display: grid;
+  gap: 12px;
+}
+
+.owner-ai-prop-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.owner-ai-prop-type { font-size: 0.74rem; color: var(--primary); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.owner-ai-prop-card h3 { margin: 2px 0 0; font-size: 1.05rem; font-weight: 800; color: var(--ink); }
+
+.owner-ai-prop-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+
+.owner-ai-prop-metrics span { display: block; font-size: 0.72rem; color: var(--muted); }
+.owner-ai-prop-metrics strong { font-size: 1.02rem; color: var(--ink); }
+
+.owner-ai-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.owner-ai-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--brand-teal), var(--primary));
+  transition: width 0.4s ease;
+}
+
+.owner-ai-prop-deals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.owner-ai-prop-deals strong { color: var(--ink); }
+
+.owner-ai-prop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 1024px) {
+  .owner-ai-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .owner-ai-ask-form { grid-template-columns: 1fr; }
+  .owner-ai-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-ai-prop-grid { grid-template-columns: 1fr; }
+}

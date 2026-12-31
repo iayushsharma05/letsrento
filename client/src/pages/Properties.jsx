@@ -132,13 +132,18 @@ export const BrowseProperties = () => {
         ...(urlMaxRent && { maxRent: urlMaxRent }),
         ...(urlSharingType && { sharingType: urlSharingType }),
       };
-      const parts = [];
-      if (urlPropertyType) parts.push(`${urlPropertyType} listings`);
-      if (urlCity) parts.push(`in ${urlCity}`);
-      if (urlMaxRent) parts.push(`up to ₹${Number(urlMaxRent).toLocaleString("en-IN")}/mo`);
-      if (urlSearch) parts.push(`matching "${urlSearch}"`);
-      setStatus(parts.length ? parts.join(" ") : "Filtered homes");
-      load(1, initialFilters);
+      if (urlCity || urlSearch) {
+        const parts = [];
+        if (urlPropertyType) parts.push(`${urlPropertyType} listings`);
+        if (urlCity) parts.push(`in ${urlCity}`);
+        if (urlMaxRent) parts.push(`up to ₹${Number(urlMaxRent).toLocaleString("en-IN")}/mo`);
+        if (urlSearch) parts.push(`matching "${urlSearch}"`);
+        setStatus(parts.length ? parts.join(" ") : "Filtered homes");
+        load(1, initialFilters);
+      } else {
+        // Keep budget/type quick filters scoped to the user's nearby area (or profile city).
+        browseNearby(initialFilters);
+      }
     } else {
       browseNearby();
     }
@@ -180,9 +185,24 @@ export const BrowseProperties = () => {
     }
     const search = searchValue.trim();
     const isPropertyId = /^LR-[A-Z0-9]+$/i.test(search);
-    if (isPropertyId) filters.propertyId = search.toUpperCase();
-    else if (search) filters.search = search;
-    setStatus(isPropertyId ? `Property ID: ${filters.propertyId}` : search ? `Homes matching “${search}”` : "All locations");
+    if (isPropertyId) {
+      filters.propertyId = search.toUpperCase();
+      setStatus(`Property ID: ${filters.propertyId}`);
+      load(1, filters, "search");
+      return;
+    }
+    if (search) {
+      filters.search = search;
+      setStatus(`Homes matching “${search}”`);
+      load(1, filters, "search");
+      return;
+    }
+    // Keep budget/type filters scoped to nearby location (or profile city) instead of pulling faraway cities.
+    if (locationRef.current || getSavedLocation() || city) {
+      browseNearby(filters);
+      return;
+    }
+    setStatus("All locations");
     load(1, filters, "search");
   };
 

@@ -1,9 +1,11 @@
 import api from "./api";
 export const getProperties = async (params) => (await api.get("/properties", { params })).data;
-export const getProperty = async (id) => (await api.get(`/properties/${id}`)).data;
+export const getProperty = async (id, params) => (await api.get(`/properties/${id}`, { params })).data;
 export const getPropertyRatings = async (id) => (await api.get(`/properties/${id}/ratings`)).data;
 export const savePropertyRating = async (id, rating, comment = "") => (await api.post(`/properties/${id}/ratings`, { rating, comment })).data;
 export const deleteMyPropertyRating = async (id) => (await api.delete(`/properties/${id}/ratings/me`)).data;
+export const getOwnerAiInsights = async () => (await api.get("/owner/ai-insights")).data;
+export const askOwnerAi = async (question) => (await api.post("/owner/ai-insights/ask", { question })).data;
 export const getMyProperties = async () => (await api.get("/properties/mine")).data;
 export const createProperty = async (data) => (await api.post("/properties", data, { headers: { "Content-Type": undefined } })).data;
 export const updateProperty = async (id, data) => (await api.patch(`/properties/${id}`, data)).data;

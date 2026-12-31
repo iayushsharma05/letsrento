@@ -255,7 +255,7 @@ const PropertyDetails = () => {
               ) : <p className="sold-message"><i className="bi bi-house-lock me-1" />{property.bookingStatus === "booked_offline" ? "This property was booked offline by the owner." : "Already booked by someone."}</p>}
               {ownerName && <p className="property-owner-line">
                 {property.owner?.profilePicture
-                  ? <ProfilePhotoPreview className="property-owner-avatar" alt={`${ownerName}'s`} src={property.owner.profilePicture} />
+                  ? <ProfilePhotoPreview className="property-owner-avatar" alt={ownerName} src={property.owner.profilePicture} />
                   : <i className="bi bi-person-circle" />}
                 <span>Listed by {ownerName} {property.owner?.isPhoneVerified && <VerifiedBadge />}</span>
               </p>}

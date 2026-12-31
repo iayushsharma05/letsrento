@@ -11,6 +11,7 @@ const dealRoutes = require("./routes/deal.routes");
 const notificationRoutes = require("./routes/notification.routes");
 const paymentRoutes = require("./routes/payment.routes");
 const locationRoutes = require("./routes/location.routes");
+const ownerAiRoutes = require("./routes/ownerAi.routes");
 const { cashfreePaymentWebhook } = require("./controllers/payment.controller");
 const { pushConfigured } = require("./services/push.service");
 const { messageEncryptionConfigured } = require("./services/messageEncryption");
@@ -53,6 +54,7 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/deals", dealRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/owner", ownerAiRoutes);
 app.use("/api", locationRoutes);
 
 app.use("/api", (_req, res) => res.status(404).json({ success: false, message: "API route not found." }));
