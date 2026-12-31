@@ -1,9 +1,20 @@
 const mongoose = require("mongoose");
+const Deal = require("../models/Deal");
 const Property = require("../models/Property");
 const PropertyRating = require("../models/PropertyRating");
 const { bumpCacheVersion } = require("../services/cache.service");
 
 const isTenantRole = (activeRole) => ["tenant", "buyer"].includes(activeRole);
+
+const hasConfirmedDeal = async (propertyId, userId) => Boolean(
+  await Deal.exists({
+    property: propertyId,
+    renter: userId,
+    status: "confirmed",
+    ownerAccepted: true,
+    renterAccepted: true,
+  })
+);
 
 const computeSummary = async (propertyId) => {
   const objectId = new mongoose.Types.ObjectId(String(propertyId));
@@ -81,12 +92,15 @@ const getPropertyRatings = async (req, res) => {
 
     const viewerId = req.auth?.userId ? String(req.auth.userId) : "";
     const isOwner = Boolean(viewerId && viewerId === String(property.owner));
-    const canRate = Boolean(viewerId && !isOwner && isTenantRole(req.auth?.activeRole));
+    const isTenantViewer = Boolean(viewerId && !isOwner && isTenantRole(req.auth?.activeRole));
+    const confirmedDeal = isTenantViewer ? await hasConfirmedDeal(id, viewerId) : false;
+    const canRate = Boolean(isTenantViewer && confirmedDeal);
 
     return res.json({
       success: true,
       summary,
       canRate,
+      requiresConfirmedDeal: Boolean(isTenantViewer && !confirmedDeal),
       isOwner,
       myRating: myRatingDoc ? {
         rating: myRatingDoc.rating,
@@ -123,6 +137,12 @@ const upsertPropertyRating = async (req, res) => {
     }
     if (String(property.owner) === String(req.auth.userId)) {
       return res.status(403).json({ success: false, message: "Owners cannot rate their own property." });
+    }
+    if (!(await hasConfirmedDeal(id, req.auth.userId))) {
+      return res.status(403).json({
+        success: false,
+        message: "Only tenants with a confirmed deal for this property can submit a rating.",
+      });
     }
 
     const saved = await PropertyRating.findOneAndUpdate(

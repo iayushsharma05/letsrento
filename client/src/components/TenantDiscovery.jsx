@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getProperties } from "../services/propertyApi";
 import { MiniHomeRating } from "./HomeRating";
+import LikeButton from "./LikeButton";
 import "./TenantDiscovery.css";
 
 const BUDGET_CARDS = [
@@ -24,11 +25,11 @@ const POPULAR_CITIES = [
 
 const TENANT_TOOLS = [
   { title: "Location AI", subtitle: "Smart match", icon: "bi-stars", to: "/buyer/location-intelligence", accent: true },
+  { title: "Liked homes", subtitle: "Favourites", icon: "bi-heart", to: "/buyer/liked" },
   { title: "Browse PGs", subtitle: "Shared rooms", icon: "bi-door-open", to: "/properties?propertyType=PG" },
   { title: "Browse Flats", subtitle: "1–3 BHK", icon: "bi-building", to: "/properties?propertyType=Flat" },
   { title: "Under ₹8K", subtitle: "Budget stays", icon: "bi-wallet2", to: "/properties?maxRent=8000" },
   { title: "My Chats", subtitle: "Talk direct", icon: "bi-chat-dots", to: "/messages" },
-  { title: "Alerts", subtitle: "Live updates", icon: "bi-bell", to: "/notifications" },
 ];
 
 const WHY_ITEMS = [
@@ -61,6 +62,11 @@ const DiscoveryCard = ({ property }) => {
         {!property.isAvailable && (
           <span className="td-card__unavail">Booked</span>
         )}
+        <LikeButton
+          propertyId={property._id}
+          ownerId={property.owner?._id || property.owner}
+          className="lr-like-btn--overlay"
+        />
       </div>
       <div className="td-card__body">
         <div className="td-card__price-row">

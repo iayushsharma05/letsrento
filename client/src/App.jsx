@@ -24,6 +24,7 @@ import PaymentReturn from "./pages/PaymentReturn";
 import AdminPayments from "./pages/AdminPayments";
 import LocationIntelligence from "./pages/LocationIntelligence";
 import OwnerAiInsights from "./pages/OwnerAiInsights";
+import SavedProperties from "./pages/SavedProperties";
 
 const ProtectedRoute = ({ children, needsRole = false }) => {
   const { user, isLoading } = useAuth();
@@ -80,6 +81,7 @@ function AppRoutes() {
     <Route element={<ProtectedRoute needsRole><MainLayout /></ProtectedRoute>}>
       <Route path="/buyer" element={<RoleRoute role="tenant"><Dashboard role="buyer" /></RoleRoute>} />
       <Route path="/buyer/location-intelligence" element={<RoleRoute role="tenant"><LocationIntelligence /></RoleRoute>} />
+      <Route path="/buyer/liked" element={<RoleRoute role="tenant"><SavedProperties /></RoleRoute>} />
       <Route path="/seller" element={<RoleRoute role="owner"><Dashboard role="seller" /></RoleRoute>} />
       <Route path="/seller/ai-insights" element={<RoleRoute role="owner"><OwnerAiInsights /></RoleRoute>} />
       <Route path="/profile" element={<Profile />} />

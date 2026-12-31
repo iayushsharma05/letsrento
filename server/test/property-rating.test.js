@@ -1,10 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
+const Deal = require("../models/Deal");
 const Property = require("../models/Property");
 const PropertyRating = require("../models/PropertyRating");
 const {
   computeSummary,
+  getPropertyRatings,
   upsertPropertyRating,
   deletePropertyRating,
 } = require("../controllers/rating.controller");
@@ -34,7 +36,7 @@ test("computeSummary calculates rounded average and 1-5 distribution accurately"
   assert.deepEqual(summary.distribution, { 1: 0, 2: 1, 3: 0, 4: 1, 5: 3 });
 });
 
-test("upsertPropertyRating rejects non-tenants, owners, and invalid scores", async (t) => {
+test("upsertPropertyRating rejects non-tenants, owners, tenants without confirmed deal, and invalid scores", async (t) => {
   const resOwnerRole = makeRes();
   await upsertPropertyRating(
     { auth: { userId: tenantId, activeRole: "owner" }, params: { id: propertyId }, body: { rating: 5 } },
@@ -58,10 +60,40 @@ test("upsertPropertyRating rejects non-tenants, owners, and invalid scores", asy
     resSelf
   );
   assert.equal(resSelf.code, 403);
+
+  // Block tenant without a confirmed deal.
+  t.mock.method(Deal, "exists", async () => null);
+  const resUnconfirmed = makeRes();
+  await upsertPropertyRating(
+    { auth: { userId: tenantId, activeRole: "tenant" }, params: { id: propertyId }, body: { rating: 5 } },
+    resUnconfirmed
+  );
+  assert.equal(resUnconfirmed.code, 403);
+  assert.match(resUnconfirmed.body.message, /confirmed deal/i);
 });
 
-test("upsertPropertyRating saves rating, syncs summary on Property, and returns reviews", async (t) => {
+test("getPropertyRatings marks requiresConfirmedDeal when tenant has no confirmed deal", async (t) => {
   t.mock.method(Property, "findById", () => ({ select: () => ({ lean: async () => ({ _id: propertyId, owner: ownerId, status: "approved" }) }) }));
+  t.mock.method(PropertyRating, "aggregate", async () => []);
+  t.mock.method(PropertyRating, "find", () => ({
+    sort() { return this; },
+    limit() { return this; },
+    populate() { return this; },
+    lean: async () => [],
+  }));
+  t.mock.method(PropertyRating, "findOne", () => ({ lean: async () => null }));
+  t.mock.method(Deal, "exists", async () => null);
+
+  const res = makeRes();
+  await getPropertyRatings({ auth: { userId: tenantId, activeRole: "tenant" }, params: { id: propertyId } }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.canRate, false);
+  assert.equal(res.body.requiresConfirmedDeal, true);
+});
+
+test("upsertPropertyRating saves rating for tenant with confirmed deal and syncs summary on Property", async (t) => {
+  t.mock.method(Property, "findById", () => ({ select: () => ({ lean: async () => ({ _id: propertyId, owner: ownerId, status: "approved" }) }) }));
+  t.mock.method(Deal, "exists", async () => ({ _id: "deal1" }));
   t.mock.method(PropertyRating, "findOneAndUpdate", async (_filter, update) => ({
     _id: "r1",
     rating: update.$set.rating,

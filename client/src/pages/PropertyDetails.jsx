@@ -6,6 +6,7 @@ import { SkeletonRows } from "../components/LoadingStates";
 import VerifiedBadge from "../components/VerifiedBadge";
 import ProfilePhotoPreview from "../components/ProfilePhotoPreview";
 import HomeRating from "../components/HomeRating";
+import LikeButton from "../components/LikeButton";
 
 const PropertyMap = lazy(() => import("../components/PropertyMap"));
 
@@ -92,6 +93,11 @@ const PropertyDetails = () => {
                 <p className="property-detail-address"><i className="bi bi-geo-alt" /> {property.address || locationText}</p>
               </div>
               <div className="property-detail-meta">
+                <LikeButton
+                  propertyId={property._id}
+                  ownerId={property.owner?._id || property.owner}
+                  showLabel
+                />
                 {property.propertyId && <span><i className="bi bi-hash" /> ID {property.propertyId}</span>}
                 {property.views > 0 && <span><i className="bi bi-eye" /> {property.views} views</span>}
               </div>

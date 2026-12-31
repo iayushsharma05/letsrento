@@ -6,6 +6,9 @@ export const savePropertyRating = async (id, rating, comment = "") => (await api
 export const deleteMyPropertyRating = async (id) => (await api.delete(`/properties/${id}/ratings/me`)).data;
 export const getOwnerAiInsights = async () => (await api.get("/owner/ai-insights")).data;
 export const askOwnerAi = async (question) => (await api.post("/owner/ai-insights/ask", { question })).data;
+export const getSavedPropertyIds = async () => (await api.get("/properties/saved/ids")).data;
+export const getSavedProperties = async () => (await api.get("/properties/saved/list")).data;
+export const toggleSavedProperty = async (id) => (await api.post(`/properties/${id}/like`)).data;
 export const getMyProperties = async () => (await api.get("/properties/mine")).data;
 export const createProperty = async (data) => (await api.post("/properties", data, { headers: { "Content-Type": undefined } })).data;
 export const updateProperty = async (id, data) => (await api.patch(`/properties/${id}`, data)).data;

@@ -27,6 +27,10 @@ export const navLinks = {
         {
             title: "Browse homes",
             path: "/properties"
+        },
+        {
+            title: "Liked",
+            path: "/buyer/liked"
         }
     ],
 

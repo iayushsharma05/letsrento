@@ -5,6 +5,7 @@ import { getProperties } from "../services/propertyApi";
 import { getSavedLocation, LOCATION_STORAGE_KEY } from "../services/location";
 import { BusyLabel } from "../components/LoadingStates";
 import { MiniHomeRating } from "../components/HomeRating";
+import LikeButton from "../components/LikeButton";
 
 import { useAuth } from "../context/AuthContext";
 
@@ -306,6 +307,11 @@ export const BrowseProperties = () => {
                       {imageSource(property) ? <img src={imageSource(property)} alt={property.title} loading="lazy" decoding="async" /> : <i className="bi bi-house-door" />}
                       {!property.isAvailable && <span className="sold-badge">Unavailable</span>}
                       <span className="property-image-type">{property.propertyType || "Rental"}</span>
+                      <LikeButton
+                        propertyId={property._id}
+                        ownerId={property.owner?._id || property.owner}
+                        className="lr-like-btn--overlay"
+                      />
                     </div>
                   </Link>
                   <div className="property-card-copy">

@@ -126,6 +126,7 @@ export default function HomeRating({ propertyId, initialAverage = 0, initialCoun
   });
   const [reviews, setReviews] = useState([]);
   const [canRate, setCanRate] = useState(false);
+  const [requiresConfirmedDeal, setRequiresConfirmedDeal] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [myRating, setMyRating] = useState(null);
 
@@ -147,6 +148,7 @@ export default function HomeRating({ propertyId, initialAverage = 0, initialCoun
       setSummary(data.summary || { average: 0, count: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } });
       setReviews(data.reviews || []);
       setCanRate(Boolean(data.canRate));
+      setRequiresConfirmedDeal(Boolean(data.requiresConfirmedDeal));
       setIsOwner(Boolean(data.isOwner));
       setMyRating(data.myRating || null);
       setSelected(data.myRating?.rating || 0);
@@ -355,8 +357,13 @@ export default function HomeRating({ propertyId, initialAverage = 0, initialCoun
         </div>
       ) : isOwner ? (
         <p className="home-rating-note mb-0">
-          <i className="bi bi-info-circle me-1" /> Tenants can rate your listing here using cute home icons.
+          <i className="bi bi-info-circle me-1" /> Only tenants with a confirmed deal can rate your listing here.
         </p>
+      ) : requiresConfirmedDeal ? (
+        <div className="home-rating-callout">
+          <CuteHomeIcon filled size={24} />
+          <span>Only tenants with a <strong>confirmed deal</strong> for this property can leave a rating.</span>
+        </div>
       ) : null}
 
       {!loading && reviews.length === 0 && !canRate && (
